@@ -1,4 +1,8 @@
 {
+  "levels": [
+    {"min": 0, "level": "Low"},
+    {"min": 71, "level": "High"}
+  ],
   "generated": [
     "internal/report/testdata/**"
   ],

@@ -17,7 +17,8 @@ import (
 // TestOwnRules: riskelle's own .risk/rules.json, as committed, is accepted on
 // a target branch. A change touching every path it names lands in its scoring
 // and release areas, leaves the report goldens out of size, and scores the
-// same as with no areas at all.
+// same as with no areas at all. Its bands are two, Low 0-70 and High 71 and
+// up: High is very high risk, which a riskelle story should almost never be.
 func TestOwnRules(t *testing.T) {
 	own, err := os.ReadFile("../.risk/rules.json")
 	if err != nil {
@@ -48,6 +49,10 @@ func TestOwnRules(t *testing.T) {
 	}
 	if !reflect.DeepEqual(res.Areas, want) {
 		t.Errorf("areas = %+v, want %+v", res.Areas, want)
+	}
+
+	if want := []score.LevelEdge{{Min: 0, Level: score.Low}, {Min: 71, Level: score.High}}; !reflect.DeepEqual(res.Bands, want) {
+		t.Errorf("bands = %+v, want %+v", res.Bands, want)
 	}
 
 	if res.Provenance.RulesSource != ".risk/rules.json" || !strings.HasPrefix(res.Provenance.RulesHash, "sha256:") {

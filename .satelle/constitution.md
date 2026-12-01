@@ -64,7 +64,9 @@
   copy.
 - **Ground rules:** practise what we measure — each story is one small, focused
   slice that would score low on its own. If a story's estimate is high, split
-  it. `CLAUDE.md` and `AGENTS.md` are never committed; `.satelle/` is tracked.
+  it. riskelle's own `.risk/rules.json` sets two bands, Low 0-70 and High 71
+  and up: High is very high risk, which a riskelle story should almost never
+  be, and the agent assesses and deploys Low itself. `CLAUDE.md` and `AGENTS.md` are never committed; `.satelle/` is tracked.
 - **Where work happens:** one item per branch and worktree: branch `<id>` under
   `../riskelle-trees/<id>`, seated with `satelle story seat <id> --base
   origin/main` (the `coder` skill). DEV (plan, code, integrate) ends at
