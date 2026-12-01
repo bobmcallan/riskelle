@@ -49,7 +49,8 @@ type Point struct {
 type Result struct {
 	Total        int           `json:"total"` // 0-100
 	Level        Level         `json:"level"`
-	ShapeLevel   Level         `json:"shape_level"`            // the level of the total alone, capped at the rules' shape cap, before any consequence floor
+	ShapeLevel   Level         `json:"shape_level"`            // the level of the total alone, capped at the rules' shape cap when the cap is one of the bands, before any consequence floor
+	Bands        []LevelEdge   `json:"bands"`                  // the level edges the total was banded with, ascending; a copy of the rules' Levels
 	FlooredBy    []string      `json:"floored_by,omitempty"`   // when a floor raised Level above ShapeLevel, the classes whose floor set it, sorted; nil otherwise
 	Triggers     []Trigger     `json:"triggers,omitempty"`     // the consequences whose effective floor is the highest level, sorted by class; nil when none
 	Breakdown    []Point       `json:"breakdown"`              // size/lines; spread/files, directories, projects; degree/existing_lines; branch_age/days, trunk_commits; tests/untested_production_files; impact/dependents
@@ -72,7 +73,13 @@ const (
 	WhyClass          = "class"           // the built-in class's own floor is the highest level
 	WhyProductionRoot = "production_root" // a production root raised a lower floor to the highest level
 	WhyRepoClass      = "repo_class"      // the repo class's own floor is the highest level
+	WhyBands          = "bands"           // a floor at a level the bands lack was raised to the highest band
 )
+
+// order is the canonical order of the levels, lowest risk first. A floor at a
+// level the configured bands lack is raised to the next band above it in this
+// order (banded).
+var order = []Level{Low, Medium, High}
 
 // Trigger is one consequence whose effective floor is the highest level: its
 // class and evidence (paths and matched types), and why its floor is that high.
@@ -139,7 +146,7 @@ func Score(f facts.Facts, r Rules) Result {
 		}
 	}
 	return Result{
-		Total: total, Level: lvl, ShapeLevel: shape, FlooredBy: by, Triggers: triggers,
+		Total: total, Level: lvl, ShapeLevel: shape, Bands: append([]LevelEdge(nil), r.Levels...), FlooredBy: by, Triggers: triggers,
 		Breakdown: breakdown, Consequences: cs, Areas: areas(f.Files, r),
 	}
 }
@@ -152,7 +159,8 @@ func Score(f facts.Facts, r Rules) Result {
 // lists so the result aliases nothing. A class with no floor gets the lowest
 // level, so it is reported and raises nothing. A consequence with any path
 // under a production root is floored at the highest level instead, naming
-// those roots. Nil when there are none.
+// those roots. Any other floor at a level the bands lack is raised into them
+// (banded). Nil when there are none.
 //
 // It also gives the triggers: each consequence whose effective floor is the
 // highest level, in the same order, with fresh copies of its evidence and
@@ -201,6 +209,11 @@ func consequences(f facts.Facts, r Rules) ([]Consequence, []Trigger) {
 				why = WhyProductionRoot
 			}
 			floor = top
+		} else if b := banded(floor, r.Levels); b != floor {
+			if b == top {
+				why = WhyBands
+			}
+			floor = b
 		}
 		out = append(out, Consequence{
 			Consequence: facts.Consequence{
@@ -282,8 +295,38 @@ func repoConsequences(files []facts.File, classes []RepoClass) []facts.Consequen
 	return out
 }
 
+// banded returns l when it is one of the edges, the edges are empty or l is
+// not a level of the canonical order; otherwise the first edge, ascending,
+// whose level ranks above l in that order, or l when none does. So
+// a floor at a level the bands lack (Medium under two bands) is raised into
+// them, never lowered and never dropped.
+func banded(l Level, edges []LevelEdge) Level {
+	pos := position(l)
+	if len(edges) == 0 || rank(l, edges) >= 0 || pos < 0 {
+		return l
+	}
+	for _, e := range edges {
+		if position(e.Level) > pos {
+			return e.Level
+		}
+	}
+	return l
+}
+
+// position is the index of l in the canonical order, or -1 when it is not there.
+func position(l Level) int {
+	for i, o := range order {
+		if o == l {
+			return i
+		}
+	}
+	return -1
+}
+
 // floored returns the highest-ranked level among l and each consequence's
 // floor, ranked by position in edges; a level not in edges never raises.
+// consequences gives every floor of the canonical order a level in edges
+// (banded), so only a level outside that order is left out.
 func floored(l Level, cs []Consequence, edges []LevelEdge) Level {
 	for _, c := range cs {
 		if rank(c.Floor, edges) > rank(l, edges) {

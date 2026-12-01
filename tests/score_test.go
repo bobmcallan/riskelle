@@ -67,8 +67,9 @@ func TestScoreCollectedFacts(t *testing.T) {
 	// without ui/app.test.js, so tests is 1 -> band 1, 10 points. impact:
 	// nothing depends on the changed packages or ui/app.js -> 0; the doc and
 	// lock file are left out, and api/svc.pb.go counts as its package.
-	// Total 24: Medium.
-	want := `{"total":24,"level":"Medium","shape_level":"Medium","breakdown":[` +
+	// Total 24: Medium, banded by the built-in edges.
+	want := `{"total":24,"level":"Medium","shape_level":"Medium",` +
+		`"bands":[{"min":0,"level":"Low"},{"min":20,"level":"Medium"},{"min":40,"level":"High"}],"breakdown":[` +
 		`{"measure":"size","fact":"lines","value":180,"min":51,"points":5,` +
 		`"from":["core/calc.go","ui/app.js"],` +
 		`"excluded":["api/svc.pb.go","core/calc_test.go","docs/guide.md","go.sum"]},` +
