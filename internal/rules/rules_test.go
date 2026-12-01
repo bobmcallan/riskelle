@@ -24,11 +24,11 @@ func TestParse(t *testing.T) {
 		{`{"generated":["gen/**","**/*.g.ts"]}`, File{Generated: []string{"gen/**", "**/*.g.ts"}}, ""},
 		{"{}\n\n", File{}, ""},
 		{`{"size_lines":[]}`, File{}, `refused "size_lines": .risk/rules.json may only add risk or context`},
-		{`{"generated":["gen/**"],"levels":[],"size_lines":[]}`, File{}, `refused "levels", "size_lines": `},
+		{`{"generated":["gen/**"],"shape_cap":"Low","size_lines":[]}`, File{}, `refused "shape_cap", "size_lines": `},
 		{`{"Size_Lines":[]}`, File{}, `refused "Size_Lines": `},
 		{`{"consequence_floors":[]}`, File{}, `refused "consequence_floors": .risk/rules.json may only add risk or context`},
 		{`{"Consequence_Floors":[{"class":"identity_rights","level":"Low"}]}`, File{}, `refused "Consequence_Floors": `},
-		{`{"levels":[],"generated":[""]}`, File{}, `refused "levels": `},
+		{`{"shape_cap":"Low","generated":[""]}`, File{}, `refused "shape_cap": `},
 		{`{"generatd":[]}`, File{}, `unknown field "generatd"`},
 		{`{"generated":["a/**",""]}`, File{}, "generated[1]: empty pattern"},
 		{`{"generated":["/x"]}`, File{}, `generated[0] "/x": patterns are repo-relative`},
@@ -94,8 +94,8 @@ func TestParse(t *testing.T) {
 }
 
 // TestRefusedCoversEveryBuiltinSetting: every built-in setting except the
-// additive generated paths and production environment names is refused by
-// name. The keys come from the
+// additive generated paths and production environment names, and the level
+// edges a repo may set (checked by checkLevels), is refused by name. The keys come from the
 // built-in rules' JSON, not from the reflection that builds the refused set.
 func TestRefusedCoversEveryBuiltinSetting(t *testing.T) {
 	data, err := json.Marshal(score.Default())
@@ -108,6 +108,12 @@ func TestRefusedCoversEveryBuiltinSetting(t *testing.T) {
 	}
 	for key := range keys {
 		_, err := Parse([]byte(`{"` + key + `":null}`))
+		if key == "levels" { // a repo may set its own bands; null is no bands at all
+			if want := "levels: 0 edges refused"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Parse(levels) error = %v, want it to contain %q", err, want)
+			}
+			continue
+		}
 		if key == "generated" || key == "production_environments" {
 			if err != nil {
 				t.Errorf("Parse(%s) error = %v, want it accepted", key, err)

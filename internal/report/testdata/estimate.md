@@ -18,7 +18,7 @@ Shape level Low; the level is Medium, set by the consequence floor of identity_r
 
 ### Triggers
 
-None fired: no consequence is floored at High, so the level cannot be High.
+None fired: no consequence is floored at High, so no floor makes the level High.
 
 ### Consequences (floor the level)
 

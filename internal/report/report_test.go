@@ -47,6 +47,7 @@ func estimateFixture() Report {
 	r := New(KindEstimate, score.Result{
 		Total: 7, Level: score.Medium, // floored by identity_rights
 		ShapeLevel: score.Low, FlooredBy: []string{"identity_rights"},
+		Bands: []score.LevelEdge{{Min: 0, Level: score.Low}, {Min: 20, Level: score.Medium}, {Min: 40, Level: score.High}},
 		Breakdown: []score.Point{
 			{Measure: score.MeasureSize, Fact: "lines", Value: 101, Min: 51, Points: 5,
 				From: []string{"core/calc.go", "ui/a&b<c>.js"}, Excluded: []string{"docs/guide.md"}},
@@ -206,7 +207,8 @@ func TestReadmeDocumentsReportConsequences(t *testing.T) {
 		"`\"shape_level\"`", "`\"floored_by\"`", "splitting the change will not lower it",
 		"never exceeds Medium", "High only when a consequence's floor is High",
 		"`\"triggers\"`", "`\"why\"`", "`" + score.WhyClass + "`", "`" + score.WhyRepoClass + "`",
-		"`" + score.WhyProductionRoot + "`", TriggerHeading, "a gate keys on"} {
+		"`" + score.WhyProductionRoot + "`", TriggerHeading, "a gate keys on",
+		"`\"bands\"`", "`" + score.WhyBands + "`"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("README Report section lacks %s", want)
 		}
@@ -295,6 +297,27 @@ func TestMarkdownListsTriggers(t *testing.T) {
 		if !strings.Contains(md, "### "+TriggerHeading+"\n\n"+NoTriggers+"\n") || strings.Contains(md, "High by") || strings.Contains(md, TriggerNote) {
 			t.Errorf("%s: want the heading and that none fired:\n%s", name, md)
 		}
+	}
+}
+
+// TestReportCarriesBands pins bands in the JSON report: the edges the result
+// was banded with, [] when none, copied so the report aliases nothing.
+func TestReportCarriesBands(t *testing.T) {
+	js := string(render(t, "json", estimateFixture()))
+	if !strings.Contains(js, "\"bands\": [\n    {\n      \"min\": 0,\n      \"level\": \"Low\"\n    },") {
+		t.Errorf("JSON lacks the bands:\n%s", js)
+	}
+	if js := string(render(t, "json", noAreasFixture())); !strings.Contains(js, "\"bands\": [],") {
+		t.Errorf("JSON with no bands lacks \"bands\": []:\n%s", js)
+	}
+	res := score.Result{Bands: []score.LevelEdge{{Min: 0, Level: score.Low}, {Min: 20, Level: score.High}}}
+	r := New(KindScore, res)
+	r.Bands[1].Level = score.Medium
+	if res.Bands[1].Level != score.High {
+		t.Error("the report's bands alias the result's")
+	}
+	if md := string(render(t, "markdown", noAreasFixture())); strings.Contains(md, "cannot be High") {
+		t.Errorf("markdown says the level cannot be High:\n%s", md)
 	}
 }
 

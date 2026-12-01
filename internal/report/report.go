@@ -43,7 +43,7 @@ const TriggerHeading = "Triggers"
 const TriggerNote = "Each trigger is a consequence floored at High, with its evidence. It is why the level is High."
 
 // NoTriggers states that no trigger fired.
-const NoTriggers = "None fired: no consequence is floored at High, so the level cannot be High."
+const NoTriggers = "None fired: no consequence is floored at High, so no floor makes the level High."
 
 // Report is what riskelle prints for one scored change.
 type Report struct {
@@ -55,6 +55,8 @@ type Report struct {
 	Level score.Level `json:"level"`
 	// The level of the total alone, never above the shape cap; a consequence floor may raise Level above it.
 	ShapeLevel score.Level `json:"shape_level"`
+	// The level edges the total was banded with, ascending: the built-in bands or the repo's levels; [] when none.
+	Bands []score.LevelEdge `json:"bands"`
 	// The consequence classes whose floor set Level above ShapeLevel, sorted; [] when none.
 	FlooredBy []string `json:"floored_by"`
 	// The consequences whose floor is High, with their evidence and why, sorted by class; [] when none.
@@ -94,8 +96,9 @@ func New(kind string, res score.Result) Report {
 	if triggers == nil {
 		triggers = []score.Trigger{}
 	}
+	bands := append([]score.LevelEdge{}, res.Bands...)
 	return Report{
-		Kind: kind, Total: res.Total, Level: res.Level, ShapeLevel: res.ShapeLevel, FlooredBy: flooredBy, Triggers: triggers,
+		Kind: kind, Total: res.Total, Level: res.Level, ShapeLevel: res.ShapeLevel, Bands: bands, FlooredBy: flooredBy, Triggers: triggers,
 		Breakdown: breakdown, Consequences: consequences,
 		Context: Context{Note: Note, Areas: areas}, Provenance: res.Provenance,
 	}

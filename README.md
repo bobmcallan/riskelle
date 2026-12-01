@@ -92,8 +92,10 @@ are calibrated from real merge history before anyone is measured. The total's
 own level, the shape level, is Low or Medium: it caps at Medium (`shape_cap` in
 the built-in rules), so a total in the High band keeps every point and every
 breakdown entry and reports Medium. A consequence (below) can raise the
-reported level to its floor, and only a High floor makes it High; it never
-changes the total.
+reported level to its floor, and with three bands only a High floor makes it
+High; it never changes the total. A repo may set its own bands (`levels`, see
+[Rules](#rules)); the cap applies only when the bands include Medium, so under
+two bands, Low and High, a total in the High band is High.
 
 Where a change lands (auth, migrations, infrastructure, secrets) is shown on the
 report as context for reviewers, but does not count towards the score: it is the
@@ -116,7 +118,10 @@ level (the total's own level, capped at Medium) and every consequence's floor. A
 breakdown entry, so the shape score still rewards small changes, and splitting a
 change cannot lower a floor: the class lands in whichever change carries it.
 The report gives the shape level as `"shape_level"` beside the level (see
-Report).
+Report). Floors apply after banding: a floor at a level the bands lack (Medium,
+when a repo sets two bands) is raised to the next band above it, so under Low
+and High a Medium floor makes the change High. A floor is never lowered and
+never dropped, whatever the bands.
 The floors are built in (`consequence_floors`), recorded in the rules hash on
 every report, and refused by name if `.risk/rules.json` sets them: a repo can
 only raise a floor, through production roots.
@@ -141,6 +146,8 @@ checked at its old path too); the class is read from the path alone, so its
 recorded in the rules hash and listed in the report's consequences like the
 built-in classes. A built-in class name, a `Low` or unknown floor, and an empty
 or absolute glob are refused by name: a repo class can only raise the level.
+A floor of Medium or High is accepted whatever the bands; under bands without
+Medium, a Medium floor is raised to High.
 
 | Class | Floor | Read from |
 | --- | --- | --- |
@@ -693,7 +700,10 @@ when there is one. A consequence floored by a production root carries
 `"production_roots"`, and its Markdown line reads `floor High (production root
 …)`. A `secret_added` consequence's types are its secret rule names; the report
 never contains the matched text. Every report also carries `"shape_level"`, the level of the total
-alone, beside `"level"`; it never exceeds Medium, whatever the total.
+alone, beside `"level"`, and `"bands"`, the level edges it was banded with
+(`[{"min": 0, "level": "Low"}, …]`: the built-in bands or the repo's
+`levels`). With bands that include Medium, as built in, the shape level
+never exceeds Medium, whatever the total, and
 `"level"` is High only when a consequence's floor is High. When a consequence
 floor raises the level above the shape level,
 `"floored_by"` names the classes whose floor set it (`[]` otherwise), and the
@@ -705,15 +715,19 @@ owner's approval) rather than return it to be split.
 Every report also carries `"triggers"`: one entry per consequence whose floor
 is High, sorted by class, `[]` when none. Each names its `class`, the `paths`
 and `types` that are its evidence, and `"why"` it is High: `class` (the
-built-in class's own floor), `repo_class` (the repo class's own floor) or
-`production_root` (a production root raised a lower floor). The Markdown lists
-them under "Triggers", or states that none fired and the level cannot be High.
-Triggers are the contract a gate keys on: with the shape level capped at
-Medium, a change is High if and only if `"triggers"` is not empty, so a gate
+built-in class's own floor), `repo_class` (the repo class's own floor),
+`production_root` (a production root raised a lower floor) or `bands` (a
+floor at a level the bands lack, such as Medium under Low and High, was raised
+to High). The Markdown lists them under "Triggers", or states that none fired
+and so no floor makes the level High.
+Triggers are the contract a gate keys on under three bands: with the shape
+level capped at Medium, a change is High if and only if `"triggers"` is not
+empty, so a gate
 (a lane's land-ready check, an owner's approval) tests `triggers`, for example
 `jq -e '.triggers == []'`, not `level`, `floored_by` or the floors, and names
-each trigger's evidence when it holds a change. The same result always prints
-the same bytes.
+each trigger's evidence when it holds a change. Under two bands a total in the
+High band is High with no trigger, so a gate there tests `level` too. The same
+result always prints the same bytes.
 
 ## With satelle
 
@@ -792,12 +806,26 @@ line it leaves for reviewers, is in the skill file itself.
   risk or context (extra generated paths for the report, extra sensitive
   areas, the exclusion toggles `exclude_non_code_files` and
   `exclude_log_files`, `production_roots`, `consequence_classes` and
-  `production_environments`). It is read from the **target branch**, so a change cannot alter its
-  own rules. Anything that would lower a score is refused by name. A change
+  `production_environments`), and the repo's own level bands (`levels`). It
+  is read from the **target branch**, so a change cannot alter its own rules.
+  Anything else that would lower a score is refused by name. A change
   that edits `.risk/` is scored like any other change: riskelle does not try
   to guard against a dishonest developer. riskelle's own
   [`.risk/rules.json`](.risk/rules.json) is an example: it adds areas for the
   scorer and the release pipelines, and marks the report goldens generated.
+
+Level bands in `.risk/rules.json`, such as
+`{"levels": [{"min": 0, "level": "Low"}, {"min": 11, "level": "Medium"}, {"min": 71, "level": "High"}]}`
+(0–10 Low, 11–70 Medium, 71 and up High), replace the built-in bands for that
+repo. A repo whose process treats anything above Low alike can set two bands,
+`[{"min": 0, "level": "Low"}, {"min": 20, "level": "High"}]`. The edges are
+two (Low, High) or three (Low, Medium, High), in that order, each `min` above
+the one before, the first at 0 and none over 100; an empty list, any other
+count, name or order, and a `min` out of place are refused by name. Floors
+still apply: a floor at a level the bands lack is raised to the next band above
+it (see [Consequences](#consequences)). Setting bands trades the one scale every
+repo shares for the repo's own, by the owner's ruling; every report records
+the `"bands"` it used and the rules hash, so each result stays reproducible.
 
 Production roots in `.risk/rules.json`, such as
 `{"production_roots": ["prod-tenant/**"]}`, raise the floor of a consequence

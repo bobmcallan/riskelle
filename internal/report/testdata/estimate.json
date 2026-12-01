@@ -4,6 +4,20 @@
   "total": 7,
   "level": "Medium",
   "shape_level": "Low",
+  "bands": [
+    {
+      "min": 0,
+      "level": "Low"
+    },
+    {
+      "min": 20,
+      "level": "Medium"
+    },
+    {
+      "min": 40,
+      "level": "High"
+    }
+  ],
   "floored_by": [
     "identity_rights"
   ],

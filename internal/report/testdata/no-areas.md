@@ -14,7 +14,7 @@ Diff of head `2222222222222222222222222222222222222222` against base `1111111111
 
 ### Triggers
 
-None fired: no consequence is floored at High, so the level cannot be High.
+None fired: no consequence is floored at High, so no floor makes the level High.
 
 ### Where it lands (context, not scored)
 

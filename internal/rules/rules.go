@@ -59,6 +59,12 @@ type File struct {
 	// as production, added to the built-in ones. A name only adds a match, so
 	// it can only raise. An empty entry is refused by name (see Parse).
 	ProductionEnvironments []string `json:"production_environments"`
+
+	// Levels: the repo's own level bands, replacing the built-in edges. Two
+	// (Low, High) or three (Low, Medium, High) ascending edges, the first at
+	// min 0; any other shape is refused by name (see checkLevels). A floor is
+	// raised into these bands and never lowered (score.banded).
+	Levels []score.LevelEdge `json:"levels"`
 }
 
 // ConsequenceClass is one repo consequence class in a File.
@@ -86,8 +92,10 @@ var toggles = []toggle{
 var areaName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 // refused holds the lower-cased JSON keys of the built-in settings that File
-// does not add to: bands, level edges and exclusion classes. Replacing any of
-// them could lower a score, so .risk/rules.json may not set them. It is
+// does not add to: bands, the shape cap, floors and exclusion classes.
+// Replacing any of them could lower a score, so .risk/rules.json may not set
+// them. Level edges are the one exception: by owner ruling a repo may set its
+// own bands (File.Levels), recorded in the rules hash and on every report. It is
 // derived from score.Rules, so a built-in setting added later is refused too.
 var refused = func() map[string]bool {
 	m := map[string]bool{}
@@ -161,18 +169,68 @@ func Parse(data []byte) (File, error) {
 	if err := checkClasses(f.ConsequenceClasses); err != nil {
 		return File{}, err
 	}
+	if hasKey(data, "levels") {
+		if err := checkLevels(f.Levels); err != nil {
+			return File{}, err
+		}
+	}
 	return f, nil
 }
 
-// checkClasses refuses, in sorted name order, a repo consequence class with an
-// invalid or built-in name, no or invalid globs, or a floor that is not a
-// level above the lowest.
-func checkClasses(classes map[string]ConsequenceClass) error {
-	levels := score.Default().Levels
-	var raise []string
-	for _, e := range levels[1:] {
-		raise = append(raise, string(e.Level))
+// bandShapes are the level names a repo's bands may have, by edge count.
+var bandShapes = map[int][]score.Level{
+	2: {score.Low, score.High},
+	3: {score.Low, score.Medium, score.High},
+}
+
+// checkLevels refuses level edges that are not two (Low, High) or three (Low,
+// Medium, High) in that order, ascending strictly from min 0 to at most 100,
+// naming the field and index. Names are checked before mins.
+func checkLevels(edges []score.LevelEdge) error {
+	shape, ok := bandShapes[len(edges)]
+	if !ok {
+		return fmt.Errorf("levels: %d edges refused: want two (Low, High) or three (Low, Medium, High)", len(edges))
 	}
+	for i, e := range edges {
+		if e.Level != shape[i] {
+			return fmt.Errorf("levels[%d]: level %q refused: want Low, High or Low, Medium, High in that order", i, e.Level)
+		}
+	}
+	for i, e := range edges {
+		switch {
+		case i == 0 && e.Min != 0:
+			return fmt.Errorf("levels[0]: min %d refused: the first edge starts at 0", e.Min)
+		case i > 0 && e.Min <= edges[i-1].Min:
+			return fmt.Errorf("levels[%d]: min %d refused: not above levels[%d] min %d", i, e.Min, i-1, edges[i-1].Min)
+		case e.Min > 100:
+			return fmt.Errorf("levels[%d]: min %d refused: at most 100", i, e.Min)
+		}
+	}
+	return nil
+}
+
+// hasKey reports whether data is a JSON object with key at its top level,
+// matched case-insensitively as encoding/json matches fields; so a key set to
+// null or [] is still seen and judged, never silently ignored.
+func hasKey(data []byte, key string) bool {
+	var obj map[string]json.RawMessage
+	if json.NewDecoder(bytes.NewReader(data)).Decode(&obj) != nil {
+		return false
+	}
+	for k := range obj {
+		if strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkClasses refuses, in sorted name order, a repo consequence class with an
+// invalid or built-in name, no or invalid globs, or a floor other than Medium
+// or High. The floors do not depend on the bands: a Medium floor under bands
+// that lack Medium is raised into them when scored (score.banded).
+func checkClasses(classes map[string]ConsequenceClass) error {
+	raise := []string{string(score.Medium), string(score.High)}
 	for _, name := range slices.Sorted(maps.Keys(classes)) {
 		c := classes[name]
 		switch {
@@ -186,7 +244,7 @@ func checkClasses(classes map[string]ConsequenceClass) error {
 		if err := checkPatterns("consequence_classes."+name+".paths", c.Paths); err != nil {
 			return err
 		}
-		if c.Floor == string(levels[0].Level) {
+		if c.Floor == string(score.Low) {
 			return fmt.Errorf("consequence_classes.%s: floor %q refused: a repo class may only raise the level, to %s",
 				name, c.Floor, strings.Join(raise, " or "))
 		}
@@ -267,8 +325,14 @@ func checkToggles(data []byte) error {
 // de-duplicated union of the built-in names and the file's, trimmed and
 // lower-cased, so a name is only ever added. Each exclusion toggle that
 // is absent or true adds its class to SizeExcludes once; one set to false
-// removes it, so its files count. r is not changed.
+// removes it, so its files count. Levels, when the file sets them, replace
+// the built-in edges with a copy. r is not changed.
 func Apply(r score.Rules, f File) score.Rules {
+	if f.Levels != nil {
+		r.Levels = slices.Clone(f.Levels)
+	} else {
+		r.Levels = slices.Clone(r.Levels)
+	}
 	ex := slices.Clone(r.SizeExcludes)
 	for _, t := range toggles {
 		if v := t.get(f); v != nil && !*v {
