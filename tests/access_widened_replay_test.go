@@ -5,6 +5,7 @@ package tests
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,14 +231,16 @@ resource "azuread_directory_role" "reader" {
 // environments lose their approval checks, their descriptions and comments
 // are reworded, a variable is removed and terraform fmt realigns the comment
 // of the unchanged assignment beside it. Nothing is granted, so the change is
-// Medium on identity_rights alone (the removed checks and the environments)
-// and the report never names access_widened. Each restyle or label edit
-// alone widens nothing. Neither does a delivery gate added or altered: a
-// changed template ref, an approver added to a check, a pipeline authorised
-// for an environment, a role on one environment or the permissions on one
-// build definition is Medium; a role with another scope or one that cannot
-// be read, and project permissions, are High. A display_name that selects what
-// a grant targets still widens.
+// floored on identity_rights alone (the removed checks and the environments),
+// whose Medium floor the two built-in bands raise to High: its trigger's why
+// is bands, not class, and the report never names access_widened. Each
+// restyle or label edit alone widens nothing. Neither does a delivery gate
+// added or altered: a changed template ref, an approver added to a check, a
+// pipeline authorised for an environment, a role on one environment or the
+// permissions on one build definition is High by bands alone; a role with
+// another scope or one that cannot be read, and project permissions, carry
+// access_widened, High by class. A display_name that selects what a grant
+// targets still widens.
 func TestAccessWidenedNeedsAWidening(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
 	base := map[string]string{
@@ -265,18 +268,18 @@ func TestAccessWidenedNeedsAWidening(t *testing.T) {
 	}
 	const (
 		none      = `[]`
-		envOnly   = `[{"class":"identity_rights","paths":["delivery/agents.tf"],"types":["azuredevops_environment"],"floor":"Medium"}]`
-		replayed  = `[{"class":"identity_rights","paths":["delivery/agents.tf","delivery/platform.tf","delivery/tenant.tf"],"types":["azuredevops_check_approval","azuredevops_environment"],"floor":"Medium"}]`
+		envOnly   = `[{"class":"identity_rights","paths":["delivery/agents.tf"],"types":["azuredevops_environment"],"floor":"High"}]`
+		replayed  = `[{"class":"identity_rights","paths":["delivery/agents.tf","delivery/platform.tf","delivery/tenant.tf"],"types":["azuredevops_check_approval","azuredevops_environment"],"floor":"High"}]`
 		viaVar    = `"types":["azuredevops_check_required_template via var.release_template_ref"]`
 		approvers = `"types":["azuredevops_check_approval"]`
 	)
 	both := func(path, types string) string {
 		return `[{"class":"access_widened","paths":["` + path + `"],` + types + `,"floor":"High"},` +
-			`{"class":"identity_rights","paths":["` + path + `"],` + types + `,"floor":"Medium"}]`
+			`{"class":"identity_rights","paths":["` + path + `"],` + types + `,"floor":"High"}]`
 	}
 
 	alone := func(path, types string) string {
-		return `[{"class":"identity_rights","paths":["` + path + `"],` + types + `,"floor":"Medium"}]`
+		return `[{"class":"identity_rights","paths":["` + path + `"],` + types + `,"floor":"High"}]`
 	}
 
 	for _, tt := range []struct {
@@ -294,10 +297,10 @@ func TestAccessWidenedNeedsAWidening(t *testing.T) {
 				"delivery/release.tf":       deliveryReleaseApproved,
 				"delivery/variables.tf":     deliveryVariablesApproved,
 				"delivery/terraform.tfvars": deliveryTfvarsApproved,
-			}, score.Medium, []string{"identity_rights"}, replayed},
+			}, score.High, []string{"identity_rights"}, replayed},
 		{"a description reworded",
 			map[string]string{"delivery/agents.tf": replace(deliveryEnv("agents"), "Every release waits here for approval.", "Releases apply after the pull request's approval.")},
-			score.Medium, []string{"identity_rights"}, envOnly},
+			score.High, []string{"identity_rights"}, envOnly},
 		{"an assignment realigned by terraform fmt",
 			map[string]string{"delivery/terraform.tfvars": replace(deliveryTfvars,
 				`"refs/heads/main" # must match`, `"refs/heads/main"                      # must match`)},
@@ -310,46 +313,46 @@ func TestAccessWidenedNeedsAWidening(t *testing.T) {
 		{"a realigned assignment whose value also changed",
 			map[string]string{"delivery/terraform.tfvars": replace(deliveryTfvars,
 				`"refs/heads/main" # must match`, `"refs/heads/release"                   # must match`)},
-			score.Medium, []string{"identity_rights"}, alone("delivery/terraform.tfvars", viaVar)},
+			score.High, []string{"identity_rights"}, alone("delivery/terraform.tfvars", viaVar)},
 		{"an approver added to a check",
 			map[string]string{"delivery/agents.tf": replace(deliveryEnv("agents"),
 				"[data.azuredevops_identity_user.approver.id]", "[data.azuredevops_identity_user.approver.id, data.azuredevops_identity_user.second.id]")},
-			score.Medium, []string{"identity_rights"}, alone("delivery/agents.tf", approvers)},
+			score.High, []string{"identity_rights"}, alone("delivery/agents.tf", approvers)},
 		{"a pipeline authorised for an environment in a new file, through for_each over a local",
 			map[string]string{"delivery/authorization.tf": deliveryAuthorization},
-			score.Medium, []string{"identity_rights"}, alone("delivery/authorization.tf", `"types":["azuredevops_pipeline_authorization"]`)},
+			score.High, []string{"identity_rights"}, alone("delivery/authorization.tf", `"types":["azuredevops_pipeline_authorization"]`)},
 		{"an identity made Administrator on one environment, through for_each over a local",
 			map[string]string{"delivery/applier.tf": deliveryRoleAssignment},
-			score.Medium, []string{"identity_rights"}, alone("delivery/applier.tf", roleType)},
+			score.High, []string{"identity_rights"}, alone("delivery/applier.tf", roleType)},
 		{"a build service allowed to retain one definition's runs, beside a pipeline authorisation",
 			map[string]string{"delivery/lease.tf": deliveryBuildLease},
-			score.Medium, []string{"identity_rights"},
+			score.High, []string{"identity_rights"},
 			alone("delivery/lease.tf", `"types":["azuredevops_build_definition_permissions","azuredevops_pipeline_authorization"]`)},
 		{"a role changed within the environment scope",
 			map[string]string{"delivery/roles.tf": replace(deliveryRoles, `"Reader"`, `"Administrator"`)},
-			score.Medium, []string{"identity_rights"}, alone("delivery/roles.tf", roleType)},
+			score.High, []string{"identity_rights"}, alone("delivery/roles.tf", roleType)},
 		{"a variable only build-definition permissions use",
 			map[string]string{"delivery/retention.tf": replace(deliveryRetention, `default = "Allow"`, `default = "Deny"`)},
-			score.Medium, []string{"identity_rights"},
+			score.High, []string{"identity_rights"},
 			alone("delivery/retention.tf", `"types":["azuredevops_build_definition_permissions via var.retain"]`)},
 		{"a scope changed from the environment to a service connection",
 			map[string]string{"delivery/roles.tf": replace(deliveryRoles, envScope, `"distributedtask.serviceendpointrole"`)},
-			score.High, []string{"access_widened"}, both("delivery/roles.tf", roleType)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/roles.tf", roleType)},
 		{"a role assignment scoped to a service connection",
 			map[string]string{"delivery/applier.tf": replace(deliveryRoleAssignment, envScope, `"distributedtask.serviceendpointrole"`)},
-			score.High, []string{"access_widened"}, both("delivery/applier.tf", roleType)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/applier.tf", roleType)},
 		{"a role assignment whose scope is a local",
 			map[string]string{"delivery/applier.tf": replace(deliveryRoleAssignment, envScope, `local.role_scope`)},
-			score.High, []string{"access_widened"}, both("delivery/applier.tf", roleType)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/applier.tf", roleType)},
 		{"project permissions",
 			map[string]string{"delivery/project_rights.tf": deliveryProjectRights},
-			score.High, []string{"access_widened"}, both("delivery/project_rights.tf", `"types":["azuredevops_project_permissions"]`)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/project_rights.tf", `"types":["azuredevops_project_permissions"]`)},
 		{"a display_name that selects the principal a grant targets",
 			map[string]string{"delivery/iam.tf": replace(deliveryIAM, "deployer-one", "deployer-two")},
-			score.High, []string{"access_widened"}, both("delivery/iam.tf", `"types":["azuread_service_principal"]`)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/iam.tf", `"types":["azuread_service_principal"]`)},
 		{"a display_name that names the directory role activated",
 			map[string]string{"delivery/iam.tf": replace(deliveryIAM, "Directory Readers", "Global Administrator")},
-			score.High, []string{"access_widened"}, both("delivery/iam.tf", `"types":["azuread_directory_role"]`)},
+			score.High, []string{"access_widened", "identity_rights"}, both("delivery/iam.tf", `"types":["azuread_directory_role"]`)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			code, out, stderr := runScore(t, bin, rulesFixture(t, base, tt.topic), "--base", "main", "--head", "topic")
@@ -363,8 +366,17 @@ func TestAccessWidenedNeedsAWidening(t *testing.T) {
 			if b, _ := json.Marshal(got.Consequences); string(b) != tt.consequences {
 				t.Errorf("consequences = %s\nwant %s", b, tt.consequences)
 			}
-			if tt.level != score.High && strings.Contains(out, "access_widened") {
+			if slices.Contains(tt.flooredBy, "access_widened") {
+				if w := triggerWhy(got, "access_widened"); w != score.WhyClass {
+					t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
+				}
+			} else if strings.Contains(out, "access_widened") {
 				t.Errorf("report names access_widened:\n%s", out)
+			}
+			if slices.Contains(tt.flooredBy, "identity_rights") {
+				if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+					t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
+				}
 			}
 		})
 	}

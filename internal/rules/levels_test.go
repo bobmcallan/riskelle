@@ -76,7 +76,7 @@ func TestApplyLevels(t *testing.T) {
 		t.Errorf("no levels: %+v, want the built-in %+v", def.Levels, score.Default().Levels)
 	}
 	hashes := map[string]bool{}
-	for _, f := range []File{{}, {Levels: edges(0, "Low", 11, "Medium", 71, "High")}, {Levels: edges(0, "Low", 20, "High")}} {
+	for _, f := range []File{{}, {Levels: edges(0, "Low", 11, "Medium", 71, "High")}, {Levels: edges(0, "Low", 30, "High")}} {
 		hashes[Hash(Apply(score.Default(), f))] = true
 	}
 	if len(hashes) != 3 {

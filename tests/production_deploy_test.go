@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,8 +51,9 @@ jobs:
 // definitions. A changed line in a definition whose deployment job
 // environment is prd (a script line included) carries production_deploy,
 // floor High, naming prd, and is High though its shape is Low, with
-// production_deploy its trigger; a definition deploying to dev carries only
-// pipeline_identity, or nothing for a script line. A prefixed name, a
+// production_deploy its trigger by class; a definition deploying to dev
+// carries only pipeline_identity, whose Medium floor the two built-in bands
+// raise to High (its trigger's why is bands), or nothing for a script line. A prefixed name, a
 // mapping-form name and a name read at the merge base carry it too; a
 // variable named environment and a job environment product do not; estimate
 // with a plan naming the class agrees.
@@ -71,11 +73,19 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}
 	}
-	high := func(t *testing.T, out string) {
+	// high asserts High floored by flooredBy, production_deploy's trigger by
+	// class and any pipeline_identity's by bands.
+	high := func(t *testing.T, out string, flooredBy ...string) {
 		t.Helper()
 		got := decodeReport(t, out)
-		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"production_deploy"}) {
-			t.Errorf("level %s floored_by %v, want High [production_deploy]", got.Level, got.FlooredBy)
+		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, flooredBy) {
+			t.Errorf("level %s floored_by %v, want High %v", got.Level, got.FlooredBy, flooredBy)
+		}
+		if w := triggerWhy(got, "production_deploy"); w != score.WhyClass {
+			t.Errorf("production_deploy trigger why %q, want %q", w, score.WhyClass)
+		}
+		if w := triggerWhy(got, "pipeline_identity"); slices.Contains(flooredBy, "pipeline_identity") && w != score.WhyBands {
+			t.Errorf("pipeline_identity trigger why %q, want %q", w, score.WhyBands)
 		}
 	}
 	devYML := strings.Replace(prdReleaseYML, "environment: prd", "environment: dev", 1)
@@ -115,10 +125,13 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 	t.Run("environment line of a dev definition", func(t *testing.T) {
 		out := run(t, rulesFixture(t, map[string]string{"pipelines/release.yml": devYML},
 			map[string]string{"pipelines/release.yml": strings.Replace(devYML, "environment: dev", "environment: test", 1)}))
-		if got := decodeReport(t, out); got.Level != score.Medium || len(got.Triggers) != 0 {
-			t.Errorf("level %s triggers %+v, want Medium and none", got.Level, got.Triggers)
+		want := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"why":"bands"}]`
+		if got := decodeReport(t, out); got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"pipeline_identity"}) {
+			t.Errorf("level %s floored_by %v, want High [pipeline_identity]", got.Level, got.FlooredBy)
+		} else if b, _ := json.Marshal(got.Triggers); string(b) != want {
+			t.Errorf("triggers = %s\nwant %s", b, want)
 		}
-		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"Medium"}]`)
+		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"High"}]`)
 	})
 
 	for _, tt := range []struct{ name, base, topic string }{
@@ -139,23 +152,23 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 	t.Run("new definition deploying to prd-aue", func(t *testing.T) {
 		out := run(t, rulesFixture(t, map[string]string{"README.md": "# fixture\n"},
 			map[string]string{"pipelines/release.yml": strings.Replace(prdReleaseYML, "environment: prd", "environment: prd-aue", 1)}))
-		high(t, out)
-		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"Medium"},`+
+		high(t, out, "pipeline_identity", "production_deploy")
+		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"High"},`+
 			`{"class":"production_deploy","paths":["pipelines/release.yml"],"types":["prd-aue"],"floor":"High"}]`)
 	})
 
 	t.Run("GitHub mapping-form name", func(t *testing.T) {
 		out := run(t, rulesFixture(t, map[string]string{".github/workflows/deploy.yml": prdWorkflowYML},
 			map[string]string{".github/workflows/deploy.yml": strings.Replace(prdWorkflowYML, "./deploy.sh", "./deploy.sh --all", 1)}))
-		high(t, out)
+		high(t, out, "production_deploy")
 		consequences(t, out, `[{"class":"production_deploy","paths":[".github/workflows/deploy.yml"],"types":["Production"],"floor":"High"}]`)
 	})
 
 	t.Run("prd changed to dev", func(t *testing.T) {
 		out := run(t, rulesFixture(t, map[string]string{"pipelines/release.yml": prdReleaseYML},
 			map[string]string{"pipelines/release.yml": devYML}))
-		high(t, out)
-		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"Medium"},`+
+		high(t, out, "pipeline_identity", "production_deploy")
+		consequences(t, out, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["environment"],"floor":"High"},`+
 			`{"class":"production_deploy","paths":["pipelines/release.yml"],"types":["prd"],"floor":"High"}]`)
 	})
 
@@ -169,7 +182,7 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("estimate exit %d: %s", code, stderr)
 		}
-		high(t, out)
+		high(t, out, "production_deploy")
 		consequences(t, out, `[{"class":"production_deploy","paths":["pipelines/release.yml"],"types":[],"floor":"High"}]`)
 	})
 }

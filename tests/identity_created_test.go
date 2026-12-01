@@ -4,6 +4,7 @@ package tests
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -71,7 +72,8 @@ resource "azuread_application_certificate" "deploy_agent" {
 
 // TestAccessWidenedNeedsAGrant drives the built binary over a change that
 // only creates identities: a new application and service principal that hold
-// nothing are identity_rights (Medium) and never access_widened, since a
+// nothing are identity_rights (Medium, High only by the two built-in bands)
+// and never access_widened, since a
 // revert of the merge removes them. What gives an identity something keeps
 // the change High: a permission request, a credential (a certificate
 // resource included, with no instance yet or many), an adopted principal, a
@@ -96,7 +98,7 @@ func TestAccessWidenedNeedsAGrant(t *testing.T) {
 	const file = "agents/deploy-agents.tf"
 	base := map[string]string{"agents/main.tf": agentsBaseTF}
 	identity := func(p, types string) string {
-		return `{"class":"identity_rights","paths":["` + p + `"],"types":` + types + `,"floor":"Medium"}`
+		return `{"class":"identity_rights","paths":["` + p + `"],"types":` + types + `,"floor":"High"}`
 	}
 	widened := func(p, types string) string {
 		return `{"class":"access_widened","paths":["` + p + `"],"types":` + types + `,"floor":"High"}`
@@ -110,11 +112,14 @@ func TestAccessWidenedNeedsAGrant(t *testing.T) {
 	}
 	owners := "  owners           = var.owner_object_ids\n"
 
-	medium := func(t *testing.T, topic map[string]string, p string) {
+	bands := func(t *testing.T, topic map[string]string, p string) {
 		t.Helper()
 		got, out := run(t, base, topic)
-		if got.Level != score.Medium || strings.Contains(out, "access_widened") {
-			t.Errorf("level %s, want Medium with no access_widened:\n%s", got.Level, out)
+		if got.Level != score.High || strings.Contains(out, "access_widened") {
+			t.Errorf("level %s, want High with no access_widened:\n%s", got.Level, out)
+		}
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
 		}
 		if len(got.FlooredBy) != 1 || got.FlooredBy[0] != "identity_rights" {
 			t.Errorf("floored_by %v, want [identity_rights]", got.FlooredBy)
@@ -122,10 +127,10 @@ func TestAccessWidenedNeedsAGrant(t *testing.T) {
 		consequences(t, got, `[`+identity(p, both)+`]`)
 	}
 	t.Run("a new application and service principal that hold nothing", func(t *testing.T) {
-		medium(t, map[string]string{file: agentsTF}, file)
+		bands(t, map[string]string{file: agentsTF}, file)
 	})
 	t.Run("the same blocks appended to an existing file", func(t *testing.T) {
-		medium(t, map[string]string{"agents/main.tf": agentsBaseTF + "\n" + agentsTF}, "agents/main.tf")
+		bands(t, map[string]string{"agents/main.tf": agentsBaseTF + "\n" + agentsTF}, "agents/main.tf")
 	})
 
 	for _, tt := range []struct {
@@ -158,14 +163,17 @@ func TestAccessWidenedNeedsAGrant(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, out := run(t, base, tt.topic)
-			if got.Level != score.High || len(got.FlooredBy) != 1 || got.FlooredBy[0] != "access_widened" {
-				t.Errorf("level %s floored by %v, want High by access_widened:\n%s", got.Level, got.FlooredBy, out)
+			if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"access_widened", "identity_rights"}) {
+				t.Errorf("level %s floored by %v, want High by access_widened, identity_rights:\n%s", got.Level, got.FlooredBy, out)
+			}
+			if w := triggerWhy(got, "access_widened"); w != score.WhyClass {
+				t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
 			}
 			if tt.path == "" {
 				via := `["azuread_application via var.owner_object_ids","azuread_service_principal via var.owner_object_ids"]`
 				all := `["azuread_application","azuread_application via var.owner_object_ids","azuread_service_principal","azuread_service_principal via var.owner_object_ids"]`
 				consequences(t, got, `[`+widened("agents/main.tf", via)+`,`+
-					`{"class":"identity_rights","paths":["agents/deploy-agents.tf","agents/main.tf"],"types":`+all+`,"floor":"Medium"}]`)
+					`{"class":"identity_rights","paths":["agents/deploy-agents.tf","agents/main.tf"],"types":`+all+`,"floor":"High"}]`)
 				return
 			}
 			consequences(t, got, `[`+widened(tt.path, tt.widens)+`,`+identity(tt.path, tt.carries)+`]`)

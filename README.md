@@ -39,10 +39,15 @@ The level says what it takes to put a change right if it goes wrong:
 - **High** — destructive: hard or impossible to undo, or harm to production,
   customers, their data or security. A revert does not put it right.
 
-Volume alone is never destructive. The shape of a change (its size, spread,
-degree, impact, branch age and untested files) scores the total in full, but
-its level caps at Medium. High comes only from a consequence whose floor is
-High (see [Consequences](#consequences)).
+By default there are two bands: Low for totals 0-19 and High for 20 and up,
+and any consequence floor makes the change High (see
+[Consequences](#consequences)). Medium is reported only when a repo sets three
+bands (`levels` in `.risk/rules.json`, see [Rules](#rules)).
+
+Under three bands, volume alone is never destructive. The shape of a change
+(its size, spread, degree, impact, branch age and untested files) scores the
+total in full, but its level caps at Medium. High comes only from a consequence
+whose floor is High.
 
 The score is the fundamental measure for developers. Each developer's KPI is the
 share of their changes that are low risk, so the score must be:
@@ -51,7 +56,8 @@ share of their changes that are low risk, so the score must be:
   scoring path.
 - **Transparent** — every point names the measure and the facts behind it, and
   anyone can re-run it locally and get the same number.
-- **One scale** — the same bands for every repo and team, so percentages compare.
+- **One scale** — the same built-in bands for every repo and team, so
+  percentages compare, unless a repo sets its own (`levels`).
 - **Not lowerable from inside a change** — a pull request cannot change the
   rules that score it.
 
@@ -89,13 +95,14 @@ other deleted file in `"referrers"`.
 
 Each measure scores points in fixed bands; the total is 0–100. The band edges
 are calibrated from real merge history before anyone is measured. The total's
-own level, the shape level, is Low or Medium: it caps at Medium (`shape_cap` in
-the built-in rules), so a total in the High band keeps every point and every
-breakdown entry and reports Medium. A consequence (below) can raise the
-reported level to its floor, and with three bands only a High floor makes it
-High; it never changes the total. A repo may set its own bands (`levels`, see
-[Rules](#rules)); the cap applies only when the bands include Medium, so under
-two bands, Low and High, a total in the High band is High.
+own level is the shape level. By default there are two bands, Low below 20 and
+High from 20, so a total of 20 or more is High. A repo may set its own bands
+(`levels`, see [Rules](#rules)). Under three bands the shape level is Low or
+Medium: it caps at Medium (`shape_cap` in the built-in rules), so a total in
+the High band keeps every point and every breakdown entry and reports Medium,
+and only a High floor makes the change High. The cap applies only when the
+bands include Medium. A consequence (below) can raise the reported level to its
+floor; it never changes the total.
 
 Where a change lands (auth, migrations, infrastructure, secrets) is shown on the
 report as context for reviewers, but does not count towards the score: it is the
@@ -114,13 +121,14 @@ pipeline definition also records the job environments it names as
 `"environments"` on its file, from which score reads `production_deploy`.
 
 Each class sets a **floor**: the reported level is the higher of the shape
-level (the total's own level, capped at Medium) and every consequence's floor. A floor never changes the total or any
+level (the total's own level, capped at Medium under three bands) and every consequence's floor. A floor never changes the total or any
 breakdown entry, so the shape score still rewards small changes, and splitting a
 change cannot lower a floor: the class lands in whichever change carries it.
 The report gives the shape level as `"shape_level"` beside the level (see
 Report). Floors apply after banding: a floor at a level the bands lack (Medium,
-when a repo sets two bands) is raised to the next band above it, so under Low
-and High a Medium floor makes the change High. A floor is never lowered and
+under the default two bands) is raised to the next band above it, so under Low
+and High a Medium floor makes the change High, and its trigger's `why` is
+`bands`. A floor is never lowered and
 never dropped, whatever the bands.
 The floors are built in (`consequence_floors`), recorded in the rules hash on
 every report, and refused by name if `.risk/rules.json` sets them: a repo can
@@ -702,8 +710,7 @@ when there is one. A consequence floored by a production root carries
 never contains the matched text. Every report also carries `"shape_level"`, the level of the total
 alone, beside `"level"`, and `"bands"`, the level edges it was banded with
 (`[{"min": 0, "level": "Low"}, …]`: the built-in bands or the repo's
-`levels`). With bands that include Medium, as built in, the shape level
-never exceeds Medium, whatever the total, and
+`levels`). Under three bands, it never exceeds Medium, whatever the total, and
 `"level"` is High only when a consequence's floor is High. When a consequence
 floor raises the level above the shape level,
 `"floored_by"` names the classes whose floor set it (`[]` otherwise), and the
@@ -797,7 +804,7 @@ line it leaves for reviewers, is in the skill file itself.
 ## Rules
 
 - **Built in, versioned with each release:** the measures, weights, bands,
-  consequence floors (`consequence_floors`), the shape cap (`shape_cap`), the
+  the level edges (`levels`: Low from 0, High from 20), consequence floors (`consequence_floors`), the shape cap (`shape_cap`), the
   built-in production environment names (`prd`, `prod`, `production`) and
   default patterns. Changed only by a riskelle release, so the scale is the
   same everywhere; a repo may add production environment names, never remove

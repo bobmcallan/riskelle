@@ -126,8 +126,12 @@ func Default() Rules {
 		ImpactExcludes:   []facts.Class{facts.ClassDocs, facts.ClassGenerated, facts.ClassLock},
 		ImpactDependents: Bands{{0, 0}, {3, 2}, {6, 4}, {11, 7}, {21, 10}},
 
-		Levels: []LevelEdge{{0, Low}, {20, Medium}, {40, High}},
-		// Volume alone is never destructive: High comes only from a floor.
+		// Two bands by default (owner ruling 2026-12-01): Low below 20, High
+		// from 20. A repo may set three (Low, Medium, High) in .risk/rules.json.
+		Levels: []LevelEdge{{0, Low}, {20, High}},
+		// Under three bands volume alone is never destructive: High comes only
+		// from a floor. Under the default two bands the cap is not an edge, so
+		// it caps nothing (capped).
 		ShapeCap: Medium,
 
 		// A consequence raises the level to at least its floor, never the total.

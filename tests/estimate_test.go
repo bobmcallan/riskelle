@@ -58,9 +58,9 @@ func TestEstimateScoresLikeTheActualDiff(t *testing.T) {
 	// target's rules, docs and core/calc_test.go by class, left out) -> 5; 6 files -> 2; 4
 	// directories (core, docs, gen, ui) -> 2; 2 projects (., ui) -> 3;
 	// core/calc_test.go pairs with core/calc.go, but ui/app.js changes without
-	// ui/app.test.js -> tests 10; nothing else reaches a band: 22 Medium.
-	if actual.Total != 22 || actual.Level != score.Medium || actual.Provenance.RulesSource != ".risk/rules.json" {
-		t.Fatalf("actual diff scores %d %s with %q, want 22 Medium with .risk/rules.json",
+	// ui/app.test.js -> tests 10; nothing else reaches a band: 22, High under the two built-in bands.
+	if actual.Total != 22 || actual.Level != score.High || actual.Provenance.RulesSource != ".risk/rules.json" {
+		t.Fatalf("actual diff scores %d %s with %q, want 22 High with .risk/rules.json",
 			actual.Total, actual.Level, actual.Provenance.RulesSource)
 	}
 
@@ -110,7 +110,7 @@ func TestEstimateScoresLikeTheActualDiff(t *testing.T) {
 	var decoded report.Report
 	json.Unmarshal([]byte(stdout), &decoded)
 	decoded.Markdown(&wantMD)
-	if md != wantMD.String() || !strings.HasPrefix(md, "## riskelle estimate: 22 / 100, Medium\n") {
+	if md != wantMD.String() || !strings.HasPrefix(md, "## riskelle estimate: 22 / 100, High\n") {
 		t.Errorf("markdown estimate:\n%s\nwant the JSON report rendered:\n%s", md, wantMD.String())
 	}
 

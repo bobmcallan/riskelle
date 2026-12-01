@@ -71,7 +71,8 @@ resource "azuread_group" "platform_readers" {
 // an administrative unit member are identity_rights whether added, altered
 // or removed; an azuread_group carries it only when a changed line falls in
 // its members or owners. An added or altered line also carries access_widened
-// and is High; a removed one carries identity_rights alone and stays Medium.
+// and is High by its class; a removed one carries identity_rights alone and
+// is High only by the two built-in bands.
 // A new group with members from data.azuread_users, Low by shape, is High.
 func TestGroupMembershipFloorsTheLevel(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
@@ -83,15 +84,24 @@ func TestGroupMembershipFloorsTheLevel(t *testing.T) {
 		}
 		return decodeReport(t, out), out
 	}
-	carries := func(t *testing.T, r report.Report, level score.Level, path, types string) {
+	// carries checks a High level and the consequences: identity_rights, with
+	// access_widened beside it when the change widens. A widening is High by
+	// access_widened's class; identity_rights alone is High only by bands.
+	carries := func(t *testing.T, r report.Report, widens bool, path, types string) {
 		t.Helper()
-		want := `{"class":"identity_rights","paths":["` + path + `"],"types":` + types + `,"floor":"Medium"}`
-		if level == score.High {
+		want := `{"class":"identity_rights","paths":["` + path + `"],"types":` + types + `,"floor":"High"}`
+		if widens {
 			want = `{"class":"access_widened","paths":["` + path + `"],"types":` + types + `,"floor":"High"},` + want
 		}
 		want = "[" + want + "]"
-		if b, _ := json.Marshal(r.Consequences); r.Level != level || string(b) != want {
-			t.Errorf("level %s consequences = %s\nwant %s %s", r.Level, b, level, want)
+		if b, _ := json.Marshal(r.Consequences); r.Level != score.High || string(b) != want {
+			t.Errorf("level %s consequences = %s\nwant High %s", r.Level, b, want)
+		}
+		if w := triggerWhy(r, "access_widened"); widens && w != score.WhyClass {
+			t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
+		}
+		if w := triggerWhy(r, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
 		}
 	}
 	base := map[string]string{"identity/main.tf": rgTF}
@@ -100,36 +110,36 @@ func TestGroupMembershipFloorsTheLevel(t *testing.T) {
 
 	t.Run("member, role management policy and administrative unit member added", func(t *testing.T) {
 		got, _ := run(t, rulesFixture(t, base, map[string]string{"identity/membership.tf": membershipTF}))
-		carries(t, got, score.High, "identity/membership.tf",
+		carries(t, got, true, "identity/membership.tf",
 			`["azuread_administrative_unit_member","azuread_group_member","azuread_group_role_management_policy"]`)
 	})
 	t.Run("administrative unit member altered", func(t *testing.T) {
 		alt := strings.Replace(membershipTF, "member_object_id              = data.azuread_user.u.object_id",
 			"member_object_id              = data.azuread_user.v.object_id", 1)
 		got, _ := run(t, rulesFixture(t, withMembership, map[string]string{"identity/membership.tf": alt}))
-		carries(t, got, score.High, "identity/membership.tf", `["azuread_administrative_unit_member"]`)
+		carries(t, got, true, "identity/membership.tf", `["azuread_administrative_unit_member"]`)
 	})
 	t.Run("group member block removed", func(t *testing.T) {
 		i := strings.Index(membershipTF, `resource "azuread_group_role_management_policy"`)
 		got, _ := run(t, rulesFixture(t, withMembership, map[string]string{"identity/membership.tf": membershipTF[i:]}))
-		carries(t, got, score.Medium, "identity/membership.tf", `["azuread_group_member"]`)
+		carries(t, got, false, "identity/membership.tf", `["azuread_group_member"]`)
 	})
 
 	t.Run("member added to a multi-line list", func(t *testing.T) {
 		alt := strings.Replace(groupsTF, "    \"00000000-0000-0000-0000-000000000002\",\n",
 			"    \"00000000-0000-0000-0000-000000000002\",\n    \"00000000-0000-0000-0000-000000000003\",\n", 1)
 		got, _ := run(t, rulesFixture(t, withGroups, map[string]string{"identity/groups.tf": alt}))
-		carries(t, got, score.High, "identity/groups.tf", `["azuread_group.members"]`)
+		carries(t, got, true, "identity/groups.tf", `["azuread_group.members"]`)
 	})
 	t.Run("owners altered", func(t *testing.T) {
 		alt := strings.Replace(groupsTF, "000000000009", "000000000008", 1)
 		got, _ := run(t, rulesFixture(t, withGroups, map[string]string{"identity/groups.tf": alt}))
-		carries(t, got, score.High, "identity/groups.tf", `["azuread_group.owners"]`)
+		carries(t, got, true, "identity/groups.tf", `["azuread_group.owners"]`)
 	})
 	t.Run("member removed", func(t *testing.T) {
 		alt := strings.Replace(groupsTF, "    \"00000000-0000-0000-0000-000000000001\",\n", "", 1)
 		got, _ := run(t, rulesFixture(t, withGroups, map[string]string{"identity/groups.tf": alt}))
-		carries(t, got, score.Medium, "identity/groups.tf", `["azuread_group.members"]`)
+		carries(t, got, false, "identity/groups.tf", `["azuread_group.members"]`)
 	})
 	t.Run("description and display_name only", func(t *testing.T) {
 		alt := strings.Replace(strings.Replace(groupsTF, "Platform team", "Platform engineering", 1), `"platform"`, `"platform-eng"`, 1)
@@ -148,6 +158,6 @@ func TestGroupMembershipFloorsTheLevel(t *testing.T) {
 		if got.Total >= 20 || got.Total != n || got.ShapeLevel != score.Low {
 			t.Errorf("total %d (sum %d) shape %s, want a Low total equal to the sum", got.Total, n, got.ShapeLevel)
 		}
-		carries(t, got, score.High, "identity/groups.tf", `["azuread_group.members"]`)
+		carries(t, got, true, "identity/groups.tf", `["azuread_group.members"]`)
 	})
 }

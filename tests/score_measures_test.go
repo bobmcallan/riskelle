@@ -88,9 +88,9 @@ func TestScoreDegreeAgeAndTests(t *testing.T) {
 	// tests: two production files, no test -> 10 points.
 	check(r, "tests", "untested_production_files", 2, 1, 10, []string{"core/calc.go", "core/extra.go"})
 	// size 80 lines -> 5; spread 2 files, 1 directory, no project -> 0.
-	// 5 + 2 + 6 + 2 + 10 = 25: Medium.
-	if r.Total != 25 || r.Level != score.Medium {
-		t.Errorf("topic: total %d level %q, want 25 Medium", r.Total, r.Level)
+	// 5 + 2 + 6 + 2 + 10 = 25: High under the two built-in bands.
+	if r.Total != 25 || r.Level != score.High {
+		t.Errorf("topic: total %d level %q, want 25 High", r.Total, r.Level)
 	}
 
 	f, r = collect("tested")
@@ -103,8 +103,8 @@ func TestScoreDegreeAgeAndTests(t *testing.T) {
 	check(r, "branch_age", "trunk_commits", 11, 11, 2, []string{f.MergeBase + ".." + f.Base})
 	// size: core/calc_test.go is a test, left out, so 80 lines as before -> 5.
 	check(r, "size", "lines", 80, 51, 5, []string{"core/calc.go", "core/extra.go"})
-	// 5 + 2 + 6 + 2 + 10 = 25: Medium.
-	if r.Total != 25 || r.Level != score.Medium {
-		t.Errorf("tested: total %d level %q, want 25 Medium", r.Total, r.Level)
+	// 5 + 2 + 6 + 2 + 10 = 25: High under the two built-in bands.
+	if r.Total != 25 || r.Level != score.High {
+		t.Errorf("tested: total %d level %q, want 25 High", r.Total, r.Level)
 	}
 }

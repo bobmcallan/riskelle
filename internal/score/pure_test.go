@@ -57,8 +57,8 @@ func TestDefaultRulesValid(t *testing.T) {
 // rules are in the binary, not in a file beside it.
 func TestScoreNeedsNoDisk(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if r := Score(mixed(), Default()); r.Total != 29 || r.Level != Medium {
-		t.Errorf("total %d level %q, want 29 Medium", r.Total, r.Level)
+	if r := Score(mixed(), Default()); r.Total != 29 || r.Level != High {
+		t.Errorf("total %d level %q, want 29 High", r.Total, r.Level)
 	}
 }
 

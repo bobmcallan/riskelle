@@ -19,9 +19,11 @@ import (
 // by the production root; the report is High, its "triggers" names each
 // class, the path, the matched type and why, and the Markdown lists them;
 // estimate with a plan naming identity_rights agrees on that one. A grant
-// removed under sandbox/ fires none: the report is Medium, "triggers" is []
-// and the Markdown says none fired. In both the level is High exactly when
-// triggers is not empty.
+// removed under sandbox/ fires identity_rights by bands alone: its Medium
+// floor is raised to High by the two built-in bands, and the Markdown lists
+// it so. A change with no consequence fires none: the report is Low,
+// "triggers" is [] and the Markdown says none fired. In each the level is
+// High exactly when triggers is not empty.
 func TestTriggersReported(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
 	base := map[string]string{
@@ -84,7 +86,7 @@ func TestTriggersReported(t *testing.T) {
 		}
 	})
 
-	t.Run("none", func(t *testing.T) {
+	t.Run("bands", func(t *testing.T) {
 		withGrant := map[string]string{"sandbox/identity.tf": tfStorage + "\n" + tfRole}
 		for k, v := range base {
 			withGrant[k] = v
@@ -92,8 +94,23 @@ func TestTriggersReported(t *testing.T) {
 		dir := rulesFixture(t, withGrant, map[string]string{"sandbox/identity.tf": tfStorage})
 		out := run(t, dir)
 		got := decodeReport(t, out)
-		if got.Level != score.Medium || triggers(t, got) != "[]" || !strings.Contains(out, `"triggers": []`) {
-			t.Errorf("level %s, want Medium and \"triggers\": []:\n%s", got.Level, out)
+		want := `[{"class":"identity_rights","paths":["sandbox/identity.tf"],"types":["azurerm_role_assignment"],"why":"bands"}]`
+		if got.Level != score.High || got.ShapeLevel != score.Low || triggers(t, got) != want || strings.Contains(out, "access_widened") {
+			t.Errorf("level %s shape %s triggers %s, want High, Low, %s and no access_widened:\n%s", got.Level, got.ShapeLevel, triggers(t, got), want, out)
+		}
+		md := run(t, dir, "--format", "markdown")
+		if !strings.Contains(md, "- identity_rights, High by bands: paths `sandbox/identity.tf`; types `azurerm_role_assignment`") ||
+			strings.Contains(md, "High by class") || strings.Contains(md, report.NoTriggers) {
+			t.Errorf("markdown, want identity_rights High by bands alone:\n%s", md)
+		}
+	})
+
+	t.Run("none", func(t *testing.T) {
+		dir := rulesFixture(t, base, map[string]string{"sandbox/main.tf": strings.Replace(tfStorage, "one", "two", 1)})
+		out := run(t, dir)
+		got := decodeReport(t, out)
+		if got.Level != score.Low || triggers(t, got) != "[]" || !strings.Contains(out, `"triggers": []`) {
+			t.Errorf("level %s, want Low and \"triggers\": []:\n%s", got.Level, out)
 		}
 		md := run(t, dir, "--format", "markdown")
 		if !strings.Contains(md, "### "+report.TriggerHeading+"\n\n"+report.NoTriggers) || strings.Contains(md, "High by") {

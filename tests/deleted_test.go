@@ -33,16 +33,17 @@ func deletionFixture(t *testing.T, base map[string]string, rm string) string {
 	return dir
 }
 
-// TestDeletedLegacyTreeScoresMedium models a change that deletes a whole
+// TestDeletedLegacyTreeScoresHigh models a change that deletes a whole
 // legacy tree nothing references. On main, app/ stays
 // and references nothing in legacy/; legacy/ holds three projects (admin,
 // portal, shared), each with three directories of two 50-line files. topic
 // deletes legacy/ and nothing else. Every deleted file has 0 dependents, so
 // size, degree and tests are 0 and the total is spread alone: 21 files (8),
-// 12 directories (6), 3 projects (6) = 20, Medium. Counted in full it would
-// be 900 lines (30), 900 existing lines (15) and 18 untested files (10): the High
-// band, reported Medium.
-func TestDeletedLegacyTreeScoresMedium(t *testing.T) {
+// 12 directories (6), 3 projects (6) = 20, High at the built-in edge of 20.
+// Counted in full it would be 900 lines (30), 900 existing lines (15) and 18
+// untested files (10) = 75, well past that edge; the deletion is counted as
+// spread alone, a total of exactly 20.
+func TestDeletedLegacyTreeScoresHigh(t *testing.T) {
 	base := map[string]string{
 		"app/package.json": "{}\n",
 		"app/index.js":     "export const app = 1\n",
@@ -101,8 +102,8 @@ func TestDeletedLegacyTreeScoresMedium(t *testing.T) {
 			t.Errorf("size excluded %v, want every deleted path %v", p.Excluded, deleted)
 		}
 	}
-	if res.Total != 20 || res.Level != score.Medium || res.ShapeLevel != score.Medium {
-		t.Errorf("total %d level %s shape %s, want 20 Medium Medium", res.Total, res.Level, res.ShapeLevel)
+	if res.Total != 20 || res.Level != score.High || res.ShapeLevel != score.High {
+		t.Errorf("total %d level %s shape %s, want 20 High High", res.Total, res.Level, res.ShapeLevel)
 	}
 }
 

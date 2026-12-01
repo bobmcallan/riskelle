@@ -4,6 +4,7 @@ package tests
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -54,11 +55,11 @@ repo_name            = "pipelines"
 // TestVariableReferenceFloorsTheLevel drives the built binary over a change
 // modelled on a real one: moving a variable that a required-template check
 // uses, in its tfvars and its declaration, is Low by shape and reported
-// Medium, as identity_rights alone (a check is a delivery gate, which never
-// widens), and under a production root the consequence names the root and
-// is High; a changed variable that a role assignment uses is High, as
-// access_widened; removing the assignment
-// is Medium, identity_rights alone; a variable used only by an uncatalogued block, one set in another directory,
+// High by the two built-in bands, as identity_rights alone (a check is a
+// delivery gate, which never widens), and under a production root the
+// consequence names the root and is High; a changed variable that a role
+// assignment uses is High, as access_widened; removing the assignment
+// is High by bands, identity_rights alone; a variable used only by an uncatalogued block, one set in another directory,
 // a description-only change and an unused name carry nothing.
 func TestVariableReferenceFloorsTheLevel(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
@@ -94,13 +95,16 @@ func TestVariableReferenceFloorsTheLevel(t *testing.T) {
 		for _, p := range got.Breakdown {
 			n += p.Points
 		}
-		if got.Total >= 20 || got.Total != n || got.ShapeLevel != score.Low || got.Level != score.Medium ||
+		if got.Total >= 20 || got.Total != n || got.ShapeLevel != score.Low || got.Level != score.High ||
 			len(got.FlooredBy) != 1 || got.FlooredBy[0] != "identity_rights" {
-			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored Medium by identity_rights",
+			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored High by identity_rights",
 				got.Total, n, got.ShapeLevel, got.Level, got.FlooredBy)
 		}
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
+		}
 		paths := `"paths":["delivery/terraform.tfvars","delivery/variables.tf"],"types":[` + via + `]`
-		want := `[{"class":"identity_rights",` + paths + `,"floor":"Medium"}]`
+		want := `[{"class":"identity_rights",` + paths + `,"floor":"High"}]`
 		if b, _ := json.Marshal(got.Consequences); string(b) != want {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}
@@ -109,9 +113,12 @@ func TestVariableReferenceFloorsTheLevel(t *testing.T) {
 	t.Run("assignment removed", func(t *testing.T) {
 		removed := strings.Replace(devopsTfvars, "release_template_ref = \"refs/heads/main\"\n", "", 1)
 		got, _ := run(t, rulesFixture(t, base(nil), map[string]string{"delivery/terraform.tfvars": removed}))
-		want := `[{"class":"identity_rights","paths":["delivery/terraform.tfvars"],"types":[` + via + `],"floor":"Medium"}]`
-		if b, _ := json.Marshal(got.Consequences); got.Level != score.Medium || string(b) != want {
-			t.Errorf("level %s consequences = %s\nwant Medium %s", got.Level, b, want)
+		want := `[{"class":"identity_rights","paths":["delivery/terraform.tfvars"],"types":[` + via + `],"floor":"High"}]`
+		if b, _ := json.Marshal(got.Consequences); got.Level != score.High || string(b) != want {
+			t.Errorf("level %s consequences = %s\nwant High %s", got.Level, b, want)
+		}
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
 		}
 	})
 
@@ -130,11 +137,14 @@ func TestVariableReferenceFloorsTheLevel(t *testing.T) {
 			"iam/terraform.tfvars": "deploy_role = \"Reader\"\n",
 		}
 		got, _ := run(t, rulesFixture(t, base(iam), map[string]string{"iam/terraform.tfvars": "deploy_role = \"Owner\"\n"}))
-		if got.Level != score.High || len(got.FlooredBy) != 1 || got.FlooredBy[0] != "access_widened" {
-			t.Errorf("level %s floored_by %v, want High by access_widened", got.Level, got.FlooredBy)
+		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"access_widened", "identity_rights"}) {
+			t.Errorf("level %s floored_by %v, want High by access_widened, identity_rights", got.Level, got.FlooredBy)
+		}
+		if w := triggerWhy(got, "access_widened"); w != score.WhyClass {
+			t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
 		}
 		paths := `"paths":["iam/terraform.tfvars"],"types":["azurerm_role_assignment via var.deploy_role"]`
-		want := `[{"class":"access_widened",` + paths + `,"floor":"High"},{"class":"identity_rights",` + paths + `,"floor":"Medium"}]`
+		want := `[{"class":"access_widened",` + paths + `,"floor":"High"},{"class":"identity_rights",` + paths + `,"floor":"High"}]`
 		if b, _ := json.Marshal(got.Consequences); string(b) != want {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}

@@ -16,8 +16,9 @@ import (
 
 // TestRepoClassFloorsAllowList drives the built binary over a change modelled
 // on a real one: a few lines added to a release guard's allow-list, Low by
-// shape, are reported Medium once the target's rules name the allow-list as a
-// repo class, or High under a production root; without the class, or with a
+// shape, are reported High once the target's rules name the allow-list as a
+// Medium repo class, its floor raised by the two built-in bands (its trigger's
+// why is bands), or High under a production root; without the class, or with a
 // class the change itself adds, it stays Low; estimate finds the class from
 // the planned path; a rules file that names a built-in class or a Low floor
 // is refused.
@@ -51,16 +52,19 @@ func TestRepoClassFloorsAllowList(t *testing.T) {
 		dir := rulesFixture(t, base(guardRules), topic)
 		got, _ := score1(t, dir)
 		classHash = got.Provenance.RulesHash
-		if got.Total >= 20 || got.ShapeLevel != score.Low || got.Level != score.Medium ||
+		if got.Total >= 20 || got.ShapeLevel != score.Low || got.Level != score.High ||
 			!reflect.DeepEqual(got.FlooredBy, []string{"release_guard"}) || got.Provenance.RulesSource != ".risk/rules.json" {
-			t.Errorf("total %d shape %s level %s floored_by %v source %s, want Low floored Medium by release_guard",
+			t.Errorf("total %d shape %s level %s floored_by %v source %s, want Low floored High by release_guard",
 				got.Total, got.ShapeLevel, got.Level, got.FlooredBy, got.Provenance.RulesSource)
 		}
-		want := `[{"class":"release_guard","paths":["scripts/plan-guard-allow"],"types":[],"floor":"Medium"}]`
+		if w := triggerWhy(got, "release_guard"); w != score.WhyBands {
+			t.Errorf("release_guard trigger why %q, want %q", w, score.WhyBands)
+		}
+		want := `[{"class":"release_guard","paths":["scripts/plan-guard-allow"],"types":[],"floor":"High"}]`
 		if b, _ := json.Marshal(got.Consequences); string(b) != want {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}
-		if _, md, _ := run(t, dir, "--format", "markdown"); !strings.Contains(md, "- release_guard, floor Medium") {
+		if _, md, _ := run(t, dir, "--format", "markdown"); !strings.Contains(md, "- release_guard, floor High") {
 			t.Errorf("markdown lacks the class:\n%s", md)
 		}
 
@@ -70,8 +74,8 @@ func TestRepoClassFloorsAllowList(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("estimate exit %d: %s", code, stderr)
 		}
-		if est := decodeReport(t, out); est.Level != score.Medium || !reflect.DeepEqual(est.FlooredBy, []string{"release_guard"}) {
-			t.Errorf("estimate level %s floored_by %v, want Medium [release_guard]", est.Level, est.FlooredBy)
+		if est := decodeReport(t, out); est.Level != score.High || !reflect.DeepEqual(est.FlooredBy, []string{"release_guard"}) {
+			t.Errorf("estimate level %s floored_by %v, want High [release_guard]", est.Level, est.FlooredBy)
 		}
 		os.WriteFile(plan, []byte(`{"target":"main","files":[{"path":"scripts/plan-guard-allow","added":4,"consequences":["release_guard"]}]}`), 0o644)
 		if code, _, stderr := runEstimate(t, bin, dir, plan); code != 1 || !strings.Contains(stderr, `unknown consequence "release_guard"`) {

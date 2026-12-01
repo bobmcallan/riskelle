@@ -20,6 +20,14 @@ func twoBands() Rules {
 	return r
 }
 
+// oldBands are the built-in rules with the three bands built in before the
+// two-band default: Low 0-19, Medium 20-39, High 40 and up, capped at Medium.
+func oldBands() Rules {
+	r := Default()
+	r.Levels = []LevelEdge{{0, Low}, {20, Medium}, {40, High}}
+	return r
+}
+
 // threeBands are the built-in rules banded Low 0-10, Medium 11-70, High 71 and up.
 func threeBands() Rules {
 	r := Default()
@@ -49,7 +57,8 @@ func TestFloorRaisedIntoBands(t *testing.T) {
 		{"repo Medium floor, two bands", "guard/x.sh", nil, twoBands(), High, High, WhyBands},
 		{"Medium floor under a production root, two bands", "prod/main.tf", []facts.Consequence{rights("prod/main.tf")}, twoBands(), High, High, WhyProductionRoot},
 		{"repo High floor, two bands", "data/x.sql", nil, twoBands(), High, High, WhyRepoClass},
-		{"built-in Medium floor, built-in bands", "iam/main.tf", []facts.Consequence{rights("iam/main.tf")}, Default(), Medium, Medium, ""},
+		{"built-in Medium floor, built-in two bands", "iam/main.tf", []facts.Consequence{rights("iam/main.tf")}, Default(), High, High, WhyBands},
+		{"built-in Medium floor, 0/20/40", "iam/main.tf", []facts.Consequence{rights("iam/main.tf")}, oldBands(), Medium, Medium, ""},
 		{"built-in Medium floor, 0/11/71", "iam/main.tf", []facts.Consequence{rights("iam/main.tf")}, threeBands(), Medium, Medium, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,7 +177,8 @@ func TestBanded(t *testing.T) {
 		want  Level
 	}{
 		{Low, two, Low}, {Medium, two, High}, {High, two, High},
-		{Medium, Default().Levels, Medium},
+		{Medium, oldBands().Levels, Medium},
+		{Medium, Default().Levels, High},
 		{"Critical", two, "Critical"},
 		{Medium, nil, Medium},
 		{High, []LevelEdge{{0, Low}, {20, Medium}}, High},

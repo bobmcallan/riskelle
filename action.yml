@@ -17,7 +17,7 @@ outputs:
     description: The score, 0 to 100.
     value: ${{ steps.score.outputs.total }}
   level:
-    description: The band, Low, Medium or High.
+    description: The band, Low or High under the default two bands; Low, Medium or High when the repo's .risk/rules.json sets three.
     value: ${{ steps.score.outputs.level }}
 
 runs:

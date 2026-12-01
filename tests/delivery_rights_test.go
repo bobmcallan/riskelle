@@ -108,7 +108,8 @@ resource "github_actions_repository_oidc_subject_claim_customization_template" "
 // the authorisation, the environment and the checks are delivery gates, which
 // carry identity_rights but never widen. Under a production root both classes
 // name the root, which raises the gates to High; altering or removing one
-// check is Medium; of the GitHub delivery rights added only the OIDC subject
+// check is High only by the two built-in bands, identity_rights alone with no
+// access_widened; of the GitHub delivery rights added only the OIDC subject
 // template widens; an uncatalogued Azure DevOps or GitHub type carries no
 // consequence.
 func TestDeliveryRightsFloorTheLevel(t *testing.T) {
@@ -150,7 +151,7 @@ func TestDeliveryRightsFloorTheLevel(t *testing.T) {
 			t.Errorf("level %s, want High", got.Level)
 		}
 		consequences(t, got, `[{"class":"access_widened","paths":["pipelines/delivery.tf"],"types":`+connection+`,"floor":"High"},`+
-			`{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":`+sevenTypes+`,"floor":"Medium"}]`)
+			`{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":`+sevenTypes+`,"floor":"High"}]`)
 	})
 
 	t.Run("under a production root", func(t *testing.T) {
@@ -171,21 +172,27 @@ func TestDeliveryRightsFloorTheLevel(t *testing.T) {
 	t.Run("altered required-template ref", func(t *testing.T) {
 		alt := strings.Replace(deliveryTF, `repository_ref  = "refs/heads/main"`, `repository_ref  = "refs/tags/v2"`, 1)
 		got, out := run(t, rulesFixture(t, withDelivery, map[string]string{"pipelines/delivery.tf": alt}))
-		if got.Level != score.Medium || strings.Contains(out, "access_widened") {
-			t.Errorf("level %s, want Medium with no access_widened:\n%s", got.Level, out)
+		if got.Level != score.High || strings.Contains(out, "access_widened") {
+			t.Errorf("level %s, want High with no access_widened:\n%s", got.Level, out)
 		}
-		consequences(t, got, `[{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":["azuredevops_check_required_template"],"floor":"Medium"}]`)
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
+		}
+		consequences(t, got, `[{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":["azuredevops_check_required_template"],"floor":"High"}]`)
 	})
 
 	t.Run("removed exclusive lock", func(t *testing.T) {
 		start := strings.Index(deliveryTF, `resource "azuredevops_check_exclusive_lock"`)
 		end := strings.Index(deliveryTF, `resource "azuredevops_check_required_template"`)
 		removed := deliveryTF[:start] + deliveryTF[end:]
-		got, _ := run(t, rulesFixture(t, withDelivery, map[string]string{"pipelines/delivery.tf": removed}))
-		if got.Level != score.Medium {
-			t.Errorf("level %s, want Medium", got.Level)
+		got, out := run(t, rulesFixture(t, withDelivery, map[string]string{"pipelines/delivery.tf": removed}))
+		if got.Level != score.High || strings.Contains(out, "access_widened") {
+			t.Errorf("level %s, want High with no access_widened:\n%s", got.Level, out)
 		}
-		consequences(t, got, `[{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":["azuredevops_check_exclusive_lock"],"floor":"Medium"}]`)
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
+		}
+		consequences(t, got, `[{"class":"identity_rights","paths":["pipelines/delivery.tf"],"types":["azuredevops_check_exclusive_lock"],"floor":"High"}]`)
 	})
 
 	t.Run("GitHub delivery rights", func(t *testing.T) {
@@ -196,7 +203,7 @@ func TestDeliveryRightsFloorTheLevel(t *testing.T) {
 		ghTypes := `["github_actions_repository_oidc_subject_claim_customization_template","github_branch_protection",` +
 			`"github_repository_environment","github_repository_ruleset"]`
 		consequences(t, got, `[{"class":"access_widened","paths":["github/delivery.tf"],"types":["github_actions_repository_oidc_subject_claim_customization_template"],"floor":"High"},`+
-			`{"class":"identity_rights","paths":["github/delivery.tf"],"types":`+ghTypes+`,"floor":"Medium"}]`)
+			`{"class":"identity_rights","paths":["github/delivery.tf"],"types":`+ghTypes+`,"floor":"High"}]`)
 	})
 
 	t.Run("uncatalogued delivery types", func(t *testing.T) {

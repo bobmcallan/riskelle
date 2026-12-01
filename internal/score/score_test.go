@@ -129,7 +129,7 @@ func TestLevelEdges(t *testing.T) {
 		total int
 		want  Level
 	}{
-		{0, Low}, {19, Low}, {20, Medium}, {39, Medium}, {40, High}, {100, High},
+		{0, Low}, {19, Low}, {20, High}, {39, High}, {40, High}, {100, High},
 	}
 	for _, tt := range tests {
 		if got := level(tt.total, Default().Levels); got != tt.want {
@@ -149,13 +149,13 @@ func TestTotalLevel(t *testing.T) {
 		want                         Level
 	}{
 		{0, 2, 0, 0, 0, Low},
-		{201, 6, 3, 2, 17, Low},    // 10+2+2+3
-		{201, 11, 3, 2, 19, Low},   // 10+4+2+3: highest Low
-		{401, 2, 0, 0, 20, Medium}, // lowest Medium
-		{801, 2, 0, 0, 30, Medium},
-		{801, 6, 5, 2, 39, Medium},  // 30+2+4+3: highest Medium
-		{801, 6, 3, 3, 40, Medium},  // 30+2+2+6: lowest High band, capped at Medium
-		{801, 16, 9, 3, 50, Medium}, // every built-in band at its top, capped at Medium
+		{201, 6, 3, 2, 17, Low},  // 10+2+2+3
+		{201, 11, 3, 2, 19, Low}, // 10+4+2+3: highest Low
+		{401, 2, 0, 0, 20, High}, // lowest High
+		{801, 2, 0, 0, 30, High},
+		{801, 6, 5, 2, 39, High},
+		{801, 6, 3, 3, 40, High},  // 30+2+2+6
+		{801, 16, 9, 3, 50, High}, // every built-in band at its top
 	}
 	for _, tt := range tests {
 		f := facts.Facts{Directories: names("d", tt.dirs), Projects: names("p", tt.projects)}
@@ -181,12 +181,12 @@ func TestTotalLevelDegreeAgeTests(t *testing.T) {
 		wantTotal             int
 		want                  Level
 	}{
-		{0, 0, 0, 10, Low},        // tests 10: any untested production change
-		{26, 3, 0, 15, Low},       // degree 2 + days 3 + tests 10
-		{26, 8, 10, 18, Low},      // 2+6+0+10
-		{26, 8, 11, 20, Medium},   // 2+6+2+10: one trunk band crosses into Medium
-		{51, 15, 101, 32, Medium}, // size 5 + degree 2 + days 10 + trunk 5 + tests 10
-		{501, 0, 0, 45, Medium},   // size 20 + degree 15 + tests 10: High band, capped at Medium
+		{0, 0, 0, 10, Low},      // tests 10: any untested production change
+		{26, 3, 0, 15, Low},     // degree 2 + days 3 + tests 10
+		{26, 8, 10, 18, Low},    // 2+6+0+10
+		{26, 8, 11, 20, High},   // 2+6+2+10: one trunk band crosses into High
+		{51, 15, 101, 32, High}, // size 5 + degree 2 + days 10 + trunk 5 + tests 10
+		{501, 0, 0, 45, High},   // size 20 + degree 15 + tests 10
 	}
 	for _, tt := range tests {
 		f := facts.Facts{BranchAgeDays: tt.days, TrunkCommits: tt.trunk}
@@ -210,15 +210,15 @@ func TestTotalBounds(t *testing.T) {
 	}
 	// Every built-in band at its top: size and spread 50, degree 15, branch
 	// age 15, tests 10 (the files are existing and untested).
-	if r := Score(sat, Default()); r.Total != 90 || r.Level != Medium {
-		t.Errorf("saturating facts: total %d level %q, want 90 Medium", r.Total, r.Level)
+	if r := Score(sat, Default()); r.Total != 90 || r.Level != High {
+		t.Errorf("saturating facts: total %d level %q, want 90 High", r.Total, r.Level)
 	}
 
 	heavy := Default()
 	heavy.SizeLines = Bands{{0, 80}}
 	heavy.SpreadFiles = Bands{{0, 80}}
-	if r := Score(facts.Facts{}, heavy); r.Total != 100 || r.Level != Medium {
-		t.Errorf("160 raw points: total %d level %q, want 100 Medium", r.Total, r.Level)
+	if r := Score(facts.Facts{}, heavy); r.Total != 100 || r.Level != High {
+		t.Errorf("160 raw points: total %d level %q, want 100 High", r.Total, r.Level)
 	}
 }
 
@@ -366,8 +366,8 @@ func TestBreakdownNamesMeasureAndFacts(t *testing.T) {
 		t.Errorf("tests = %+v, want 1 from [ui/app.js], band 1 for 10 points", p)
 	}
 	// 10 size + 2 files + 2 directories + 3 projects + 2 degree + 10 tests.
-	if r.Total != 29 || r.Level != Medium {
-		t.Errorf("total %d level %q, want 29 Medium", r.Total, r.Level)
+	if r.Total != 29 || r.Level != High {
+		t.Errorf("total %d level %q, want 29 High", r.Total, r.Level)
 	}
 }
 
@@ -560,9 +560,9 @@ func TestConsequenceFloorsLevel(t *testing.T) {
 		f    facts.Facts
 		want Level
 	}{
-		{"Low total floored to Medium", levelFacts(0, 2, 0, 0), Medium},
-		{"Medium total stays Medium", levelFacts(401, 2, 0, 0), Medium},
-		{"High-band total is capped at Medium", levelFacts(801, 6, 3, 3), Medium},
+		{"Low total floored to High", levelFacts(0, 2, 0, 0), High},
+		{"High total stays High", levelFacts(401, 2, 0, 0), High},
+		{"top-band total stays High", levelFacts(801, 6, 3, 3), High},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -575,7 +575,7 @@ func TestConsequenceFloorsLevel(t *testing.T) {
 			if with.Total != without.Total || !reflect.DeepEqual(with.Breakdown, without.Breakdown) {
 				t.Errorf("a floor changed the total or breakdown: %d vs %d", with.Total, without.Total)
 			}
-			want := []Consequence{{Consequence: identityRights[0], Floor: Medium}}
+			want := []Consequence{{Consequence: identityRights[0], Floor: High}} // Medium raised into the two bands
 			if !reflect.DeepEqual(with.Consequences, want) {
 				t.Errorf("consequences = %+v, want %+v", with.Consequences, want)
 			}
@@ -592,9 +592,10 @@ func TestAccessWidenedFloorsHigh(t *testing.T) {
 		name  string
 		f     facts.Facts
 		shape Level
+		by    []string
 	}{
-		{"Low shape", levelFacts(0, 2, 0, 0), Low},
-		{"Medium shape", levelFacts(401, 2, 0, 0), Medium},
+		{"Low shape", levelFacts(0, 2, 0, 0), Low, []string{facts.ConsequenceAccessWidened, facts.ConsequenceIdentityRights}},
+		{"High shape", levelFacts(401, 2, 0, 0), High, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			without := Score(tt.f, Default())
@@ -603,14 +604,16 @@ func TestAccessWidenedFloorsHigh(t *testing.T) {
 			if with.Level != High || with.ShapeLevel != tt.shape {
 				t.Errorf("level %s shape %s, want High shape %s", with.Level, with.ShapeLevel, tt.shape)
 			}
-			if want := []string{facts.ConsequenceAccessWidened}; !reflect.DeepEqual(with.FlooredBy, want) {
-				t.Errorf("floored by %v, want %v", with.FlooredBy, want)
+			if !reflect.DeepEqual(with.FlooredBy, tt.by) {
+				t.Errorf("floored by %v, want %v", with.FlooredBy, tt.by)
 			}
-			want := []Consequence{{Consequence: widened, Floor: High}, {Consequence: identityRights[0], Floor: Medium}}
+			want := []Consequence{{Consequence: widened, Floor: High}, {Consequence: identityRights[0], Floor: High}}
 			if !reflect.DeepEqual(with.Consequences, want) {
 				t.Errorf("consequences = %+v, want %+v", with.Consequences, want)
 			}
-			if wantT := []Trigger{{Consequence: widened, Why: WhyClass}}; !reflect.DeepEqual(with.Triggers, wantT) {
+			// access_widened is High by its class; identity_rights's Medium is
+			// raised into the two bands.
+			if wantT := []Trigger{{Consequence: widened, Why: WhyClass}, {Consequence: identityRights[0], Why: WhyBands}}; !reflect.DeepEqual(with.Triggers, wantT) {
 				t.Errorf("triggers = %+v, want %+v", with.Triggers, wantT)
 			}
 			if with.Total != without.Total || !reflect.DeepEqual(with.Breakdown, without.Breakdown) {
@@ -651,7 +654,7 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 		}, nil, Default(), []Consequence{deploy([]string{".github/workflows/deploy.yml", "pipelines/z.yml"}, []string{"Production", "prod"})}},
 		{"beside pipeline_identity", []facts.File{{Path: "pipelines/release.yml", Added: 1, Environments: []string{"prd"}}},
 			[]facts.Consequence{pipeline}, Default(),
-			[]Consequence{{Consequence: pipeline, Floor: Medium}, deploy([]string{"pipelines/release.yml"}, []string{"prd"})}},
+			[]Consequence{{Consequence: pipeline, Floor: High}, deploy([]string{"pipelines/release.yml"}, []string{"prd"})}},
 		{"a name from the rules", []facts.File{{Path: "pipelines/release.yml", Added: 1, Environments: []string{"live"}}}, nil, live,
 			[]Consequence{deploy([]string{"pipelines/release.yml"}, []string{"live"})}},
 		{"no names", []facts.File{{Path: "pipelines/release.yml", Added: 1, Environments: []string{"prd"}}}, nil, none, nil},
@@ -669,15 +672,17 @@ func TestProductionDeployFloorsHigh(t *testing.T) {
 			if got.Total != bare.Total || !reflect.DeepEqual(got.Breakdown, bare.Breakdown) {
 				t.Errorf("a floor changed the total or breakdown: %d vs %d", got.Total, bare.Total)
 			}
+			// Every floor is High under the two default bands: production_deploy
+			// by its class, pipeline_identity's Medium raised into the bands.
 			wantLevel, wantBy := got.ShapeLevel, []string(nil)
 			var wantT []Trigger
 			for _, c := range tt.want {
+				why := WhyBands
 				if c.Class == facts.ConsequenceProductionDeploy {
-					wantLevel, wantBy = High, []string{facts.ConsequenceProductionDeploy}
-					wantT = []Trigger{{Consequence: c.Consequence, Why: WhyClass}}
-				} else if wantLevel != High {
-					wantLevel, wantBy = Medium, []string{c.Class}
+					why = WhyClass
 				}
+				wantLevel, wantBy = High, append(wantBy, c.Class)
+				wantT = append(wantT, Trigger{Consequence: c.Consequence, Why: why})
 			}
 			if got.Level != wantLevel || !reflect.DeepEqual(got.FlooredBy, wantBy) || !reflect.DeepEqual(got.Triggers, wantT) {
 				t.Errorf("level %s floored_by %v triggers %+v, want %s %v %+v", got.Level, got.FlooredBy, got.Triggers, wantLevel, wantBy, wantT)
@@ -738,17 +743,19 @@ func readmeSection(t *testing.T, heading string) string {
 	return s
 }
 
-// TestReadmeDocumentsLevels pins the README's level meanings and the shape
-// cap: Intent says what Low, Medium and High mean and that shape caps at
-// Medium; Measures and Rules name the cap.
+// TestReadmeDocumentsLevels pins the README's level meanings, the two-band
+// default and the shape cap: Intent says what Low, Medium and High mean, that
+// there are two bands by default and that shape caps at Medium under three;
+// Measures and Rules name the cap and the levels.
 func TestReadmeDocumentsLevels(t *testing.T) {
 	for _, tt := range []struct {
 		heading string
 		want    []string
 	}{
-		{"## Intent", []string{"**Low**", "**Medium**", "**High**", "destructive", "A revert does not put it right", "caps at Medium"}},
-		{"## Measures", []string{"caps at Medium", "`shape_cap`", "only a High floor"}},
-		{"## Rules", []string{"`shape_cap`"}},
+		{"## Intent", []string{"**Low**", "**Medium**", "**High**", "destructive", "A revert does not put it right", "caps at Medium",
+			"two bands", "Low for totals 0-19", "High for 20 and up", "three bands"}},
+		{"## Measures", []string{"caps at Medium", "`shape_cap`", "only a High floor", "three bands"}},
+		{"## Rules", []string{"`shape_cap`", "`levels`"}},
 	} {
 		sec := readmeSection(t, tt.heading)
 		for _, w := range tt.want {
@@ -759,12 +766,17 @@ func TestReadmeDocumentsLevels(t *testing.T) {
 	}
 }
 
-// TestShapeCap pins AC1: a total in the High band reports shape level and
-// level Medium when no consequence floor is High, with the total and every
-// breakdown entry the same as with no cap; the cap never changes a Low or
-// Medium result; a cap that is not a level caps nothing.
+// TestShapeCap pins AC1 under three bands (0/20/40): a total in the High
+// band reports shape level and level Medium when no consequence floor is
+// High, with the total and every breakdown entry the same as with no cap; the
+// cap never changes a Low or Medium result; a cap that is not a level caps
+// nothing. Under the default two bands the cap is not a band, so a total in
+// the High band is High.
 func TestShapeCap(t *testing.T) {
-	uncapped := Default()
+	if got := Score(levelFacts(801, 6, 3, 3), Default()); got.Total != 40 || got.ShapeLevel != High || got.Level != High || got.FlooredBy != nil {
+		t.Errorf("default two bands, total %d: shape %s level %s floored_by %v, want 40 High High nil", got.Total, got.ShapeLevel, got.Level, got.FlooredBy)
+	}
+	uncapped := oldBands()
 	uncapped.ShapeCap = ""
 	sat := facts.Facts{Directories: names("d", 20), Projects: names("p", 5), BranchAgeDays: 100, TrunkCommits: 1000}
 	sat.Files = []facts.File{{Path: "big.go", Added: 10000}}
@@ -782,7 +794,7 @@ func TestShapeCap(t *testing.T) {
 	}
 	for _, tt := range high {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Score(tt.f, Default())
+			got := Score(tt.f, oldBands())
 			raw := Score(tt.f, uncapped)
 			if got.Total != tt.total || raw.Total != tt.total {
 				t.Errorf("total %d (uncapped %d), want %d", got.Total, raw.Total, tt.total)
@@ -799,11 +811,11 @@ func TestShapeCap(t *testing.T) {
 		})
 	}
 	for _, f := range []facts.Facts{levelFacts(0, 2, 0, 0), levelFacts(401, 2, 0, 0)} {
-		if got, raw := Score(f, Default()), Score(f, uncapped); !reflect.DeepEqual(got, raw) {
+		if got, raw := Score(f, oldBands()), Score(f, uncapped); !reflect.DeepEqual(got, raw) {
 			t.Errorf("the cap changed a Low or Medium result:\n%+v\nwant\n%+v", got, raw)
 		}
 	}
-	notLevel := Default()
+	notLevel := oldBands()
 	notLevel.ShapeCap = "Critical"
 	if got := Score(levelFacts(801, 6, 3, 3), notLevel); got.ShapeLevel != High || got.Level != High {
 		t.Errorf("cap Critical: shape %s level %s, want High High", got.ShapeLevel, got.Level)
@@ -860,7 +872,7 @@ func TestProductionRootRaisesFloor(t *testing.T) {
 		wantRoots []string
 	}{
 		{"under the root", with("prod-tenant/main.tf"), rootRules(), High, []string{"prod-tenant/**"}},
-		{"outside every root", with("other/main.tf"), rootRules(), Medium, nil},
+		{"outside every root", with("other/main.tf"), rootRules(), High, nil}, // Medium raised into the two bands
 		{"one path of two under the root (a rename's old path)", with("moved/main.tf", "prod-tenant/main.tf"), rootRules(), High, []string{"prod-tenant/**"}},
 		{"under two roots, in rules order", with("a/x.tf", "b/x.tf"), func() Rules { r := Default(); r.ProductionRoots = []string{"a/**", "b/**"}; return r }(), High, []string{"a/**", "b/**"}},
 	}
@@ -932,6 +944,7 @@ func TestShapeLevel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.r.Levels = oldBands().Levels // the cap holds under three bands
 			got := Score(tt.f, tt.r)
 			if got.ShapeLevel != tt.shape || got.Level != tt.level || !reflect.DeepEqual(got.FlooredBy, tt.flooredBy) {
 				t.Errorf("shape %s, level %s, floored_by %v; want %s, %s, %v",
@@ -975,12 +988,12 @@ func TestRepoClassFloorsLevel(t *testing.T) {
 		level Level
 		want  []Consequence
 	}{
-		{"Medium class", with(allow), guard(Medium), Medium,
-			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow"}, Types: []string{}}, Floor: Medium}}},
+		{"Medium class", with(allow), guard(Medium), High, // raised into the two bands
+			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow"}, Types: []string{}}, Floor: High}}},
 		{"High class", with(allow), guard(High), High,
 			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow"}, Types: []string{}}, Floor: High}}},
-		{"renamed from a class path", with(facts.File{Path: "scripts/other", OldPath: "scripts/plan-guard-allow-old"}), guard(Medium), Medium,
-			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow-old"}, Types: []string{}}, Floor: Medium}}},
+		{"renamed from a class path", with(facts.File{Path: "scripts/other", OldPath: "scripts/plan-guard-allow-old"}), guard(Medium), High,
+			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow-old"}, Types: []string{}}, Floor: High}}},
 		{"under a production root", with(allow), guard(Medium, "scripts/**"), High,
 			[]Consequence{{Consequence: facts.Consequence{Class: "release_guard", Paths: []string{"scripts/plan-guard-allow"}, Types: []string{}},
 				Floor: High, ProductionRoots: []string{"scripts/**"}}}},
@@ -1107,8 +1120,8 @@ func TestDeletedFileKeepsFloorsSpreadAndImpact(t *testing.T) {
 	if imp := entry(t, r, MeasureImpact, "dependents"); !reflect.DeepEqual(imp.From, []string{"iam/roles.tf"}) {
 		t.Errorf("impact = %+v, want iam/roles.tf counted", imp)
 	}
-	if r.ShapeLevel != Low || r.Level != Medium || !reflect.DeepEqual(r.FlooredBy, []string{facts.ConsequenceIdentityRights}) {
-		t.Errorf("shape %s level %s floored by %v, want Low, Medium by identity_rights", r.ShapeLevel, r.Level, r.FlooredBy)
+	if r.ShapeLevel != Low || r.Level != High || !reflect.DeepEqual(r.FlooredBy, []string{facts.ConsequenceIdentityRights}) {
+		t.Errorf("shape %s level %s floored by %v, want Low, High by identity_rights", r.ShapeLevel, r.Level, r.FlooredBy)
 	}
 
 	rules := Default()
@@ -1156,11 +1169,15 @@ func TestTriggers(t *testing.T) {
 		want []Trigger
 	}{
 		{"no consequence", with(nil), rules("", "prod/**"), nil},
-		{"identity_rights outside every root", with([]facts.Consequence{ir("iam/x.tf")}), rules("", "prod/**"), nil},
+		{"identity_rights outside every root", with([]facts.Consequence{ir("iam/x.tf")}), rules("", "prod/**"),
+			[]Trigger{{Consequence: ir("iam/x.tf"), Why: WhyBands}}},
+		{"identity_rights outside every root, three bands", with([]facts.Consequence{ir("iam/x.tf")}),
+			func() Rules { r := rules("", "prod/**"); r.Levels = oldBands().Levels; return r }(), nil},
 		{"identity_rights under a production root", with([]facts.Consequence{ir("prod/x.tf")}), rules("", "prod/**"),
 			[]Trigger{{Consequence: ir("prod/x.tf"), Why: WhyProductionRoot}}},
 		{"repo class at High", with(nil, allow), rules(High), []Trigger{guardTrigger(WhyRepoClass)}},
-		{"repo class at Medium", with(nil, allow), rules(Medium), nil},
+		{"repo class at Medium", with(nil, allow), rules(Medium), []Trigger{guardTrigger(WhyBands)}},
+		{"repo class at Medium, three bands", with(nil, allow), func() Rules { r := rules(Medium); r.Levels = oldBands().Levels; return r }(), nil},
 		{"repo class at Medium under a root", with(nil, allow), rules(Medium, "scripts/**"), []Trigger{guardTrigger(WhyProductionRoot)}},
 		{"repo class at High under a root", with(nil, allow), rules(High, "scripts/**"), []Trigger{guardTrigger(WhyRepoClass)}},
 		{"built-in class floored High", with([]facts.Consequence{ir("iam/x.tf")}), highClass,

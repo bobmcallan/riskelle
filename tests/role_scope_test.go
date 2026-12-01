@@ -4,6 +4,7 @@ package tests
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -56,8 +57,9 @@ resource "azurerm_role_assignment" "site_reader" {
 `
 
 // TestRoleOnOneResource drives the built binary over role assignments: one
-// scoped by a direct reference to one resource is identity_rights (Medium),
-// and High under a production root, never access_widened; a scope riskelle
+// scoped by a direct reference to one resource is identity_rights (Medium,
+// High by the two built-in bands), and High under a production root, never
+// access_widened; a scope riskelle
 // cannot read as one resource (a local, a resource group, a subscription)
 // and a changed variable the block uses stay High by access_widened.
 func TestRoleOnOneResource(t *testing.T) {
@@ -101,21 +103,27 @@ func TestRoleOnOneResource(t *testing.T) {
 	const role = `["azurerm_role_assignment"]`
 	widened := func(p, types string) string {
 		return `[{"class":"access_widened","paths":["` + p + `"],"types":` + types + `,"floor":"High"},` +
-			`{"class":"identity_rights","paths":["` + p + `"],"types":` + types + `,"floor":"Medium"}]`
+			`{"class":"identity_rights","paths":["` + p + `"],"types":` + types + `,"floor":"High"}]`
 	}
 	high := func(t *testing.T, got report.Report, out string) {
 		t.Helper()
-		if got.Level != score.High || len(got.FlooredBy) != 1 || got.FlooredBy[0] != "access_widened" {
-			t.Errorf("level %s floored by %v, want High by access_widened:\n%s", got.Level, got.FlooredBy, out)
+		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"access_widened", "identity_rights"}) {
+			t.Errorf("level %s floored by %v, want High by access_widened, identity_rights:\n%s", got.Level, got.FlooredBy, out)
+		}
+		if w := triggerWhy(got, "access_widened"); w != score.WhyClass {
+			t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
 		}
 	}
 
 	t.Run("roles scoped to one resource each", func(t *testing.T) {
 		got, out := run(t, base, map[string]string{"apps/roles.tf": siteRolesTF})
-		if got.Level != score.Medium || strings.Contains(out, "access_widened") {
-			t.Errorf("level %s, want Medium with no access_widened:\n%s", got.Level, out)
+		if got.Level != score.High || strings.Contains(out, "access_widened") {
+			t.Errorf("level %s, want High with no access_widened:\n%s", got.Level, out)
 		}
-		consequences(t, got, `[{"class":"identity_rights","paths":["apps/roles.tf"],"types":`+role+`,"floor":"Medium"}]`)
+		if w := triggerWhy(got, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
+		}
+		consequences(t, got, `[{"class":"identity_rights","paths":["apps/roles.tf"],"types":`+role+`,"floor":"High"}]`)
 	})
 	t.Run("the same under a production root", func(t *testing.T) {
 		got, out := run(t, base, map[string]string{"rooted/roles.tf": siteRolesTF})

@@ -82,9 +82,10 @@ const composeYML = `services:
 
 // TestPipelineIdentityFloorsTheLevel drives the built binary over a change
 // modelled on a real one: a release pipeline that names a service connection
-// and a deployment environment is Low by shape and reported Medium, or High
-// under a production root; a GitHub workflow with an environment and an OIDC
-// grant is Medium; removing the connection is Medium; a script change, a
+// and a deployment environment is Low by shape and reported High, its Medium
+// floor raised by the two built-in bands (its trigger's why is bands), or High
+// by the root under a production root; a GitHub workflow with an environment
+// and an OIDC grant is High by bands; removing the connection is High by bands; a script change, a
 // variable named environment and a compose environment carry nothing;
 // estimate with a plan naming the class agrees.
 func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
@@ -104,7 +105,7 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 		}
 	}
 	base := map[string]string{"README.md": "# fixture\n"}
-	release := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["azureSubscription","environment"],"floor":"Medium"}]`
+	release := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["azureSubscription","environment"],"floor":"High"}]`
 
 	t.Run("824decc", func(t *testing.T) {
 		dir := rulesFixture(t, base, map[string]string{"pipelines/release.yml": releaseYML})
@@ -113,14 +114,17 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 		for _, p := range got.Breakdown {
 			n += p.Points
 		}
-		if got.Total != n || got.Total >= 10 || got.ShapeLevel != score.Low || got.Level != score.Medium ||
+		if got.Total != n || got.Total >= 10 || got.ShapeLevel != score.Low || got.Level != score.High ||
 			!reflect.DeepEqual(got.FlooredBy, []string{"pipeline_identity"}) {
-			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want a Low total under 10 floored Medium by pipeline_identity",
+			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want a Low total under 10 floored High by pipeline_identity",
 				got.Total, n, got.ShapeLevel, got.Level, got.FlooredBy)
+		}
+		if w := triggerWhy(got, "pipeline_identity"); w != score.WhyBands {
+			t.Errorf("pipeline_identity trigger why %q, want %q", w, score.WhyBands)
 		}
 		consequences(t, got, release)
 		md := run(t, dir, "--format", "markdown")
-		for _, w := range []string{"- pipeline_identity, floor Medium: paths `pipelines/release.yml`; types `azureSubscription`, `environment`", report.SplitNote} {
+		for _, w := range []string{"- pipeline_identity, floor High: paths `pipelines/release.yml`; types `azureSubscription`, `environment`", report.SplitNote} {
 			if !strings.Contains(md, w) {
 				t.Errorf("markdown lacks %q:\n%s", w, md)
 			}
@@ -130,7 +134,7 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 			name, consequences string
 			level              score.Level
 		}{
-			{"plan naming the class", `,"consequences":["pipeline_identity"]`, score.Medium},
+			{"plan naming the class", `,"consequences":["pipeline_identity"]`, score.High},
 			{"plan naming none", ``, score.Low},
 		} {
 			plan := filepath.Join(t.TempDir(), "plan.json")
@@ -143,7 +147,7 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 			if est.Level != tt.level {
 				t.Errorf("%s: estimate level %s, want %s", tt.name, est.Level, tt.level)
 			}
-			if tt.level == score.Medium && (!reflect.DeepEqual(est.FlooredBy, []string{"pipeline_identity"}) ||
+			if tt.level == score.High && (!reflect.DeepEqual(est.FlooredBy, []string{"pipeline_identity"}) ||
 				!strings.Contains(out, `"types": []`)) {
 				t.Errorf("%s: estimate floored_by %v:\n%s", tt.name, est.FlooredBy, out)
 			}
@@ -162,10 +166,10 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 
 	t.Run("GitHub workflow", func(t *testing.T) {
 		got := decodeReport(t, run(t, rulesFixture(t, base, map[string]string{".github/workflows/deploy.yml": workflowYML})))
-		if got.Level != score.Medium {
-			t.Errorf("level %s, want Medium", got.Level)
+		if got.Level != score.High {
+			t.Errorf("level %s, want High", got.Level)
 		}
-		consequences(t, got, `[{"class":"pipeline_identity","paths":[".github/workflows/deploy.yml"],"types":["environment","id-token: write"],"floor":"Medium"}]`)
+		consequences(t, got, `[{"class":"pipeline_identity","paths":[".github/workflows/deploy.yml"],"types":["environment","id-token: write"],"floor":"High"}]`)
 	})
 
 	withRelease := map[string]string{"pipelines/release.yml": releaseYML, "pipelines/build.yml": buildYML,
@@ -174,10 +178,10 @@ func TestPipelineIdentityFloorsTheLevel(t *testing.T) {
 	t.Run("removed service connection", func(t *testing.T) {
 		removed := strings.Replace(releaseYML, "              azureSubscription: graph-deploy\n", "", 1)
 		got := decodeReport(t, run(t, rulesFixture(t, withRelease, map[string]string{"pipelines/release.yml": removed})))
-		if got.Level != score.Medium {
-			t.Errorf("level %s, want Medium", got.Level)
+		if got.Level != score.High {
+			t.Errorf("level %s, want High", got.Level)
 		}
-		consequences(t, got, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["azureSubscription"],"floor":"Medium"}]`)
+		consequences(t, got, `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["azureSubscription"],"floor":"High"}]`)
 	})
 
 	t.Run("names neither", func(t *testing.T) {
@@ -256,7 +260,8 @@ spec:
 // TestPipelineTemplatesFloorTheLevel drives the built binary over a change
 // modelled on a real one: a shared release template under templates/ that
 // names its deployment job's environment and its service connection is Low
-// by shape and reported Medium, or High under a production root; a Helm
+// by shape and reported High by the two built-in bands, or by the root under
+// a production root; a Helm
 // chart template and a template's unmarked lines carry nothing.
 func TestPipelineTemplatesFloorTheLevel(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
@@ -277,17 +282,17 @@ func TestPipelineTemplatesFloorTheLevel(t *testing.T) {
 		for _, p := range got.Breakdown {
 			n += p.Points
 		}
-		if got.Total != n || got.ShapeLevel != score.Low || got.Level != score.Medium ||
+		if got.Total != n || got.ShapeLevel != score.Low || got.Level != score.High ||
 			!reflect.DeepEqual(got.FlooredBy, []string{"pipeline_identity"}) {
-			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored Medium by pipeline_identity",
+			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored High by pipeline_identity",
 				got.Total, n, got.ShapeLevel, got.Level, got.FlooredBy)
 		}
-		want := `[{"class":"pipeline_identity","paths":["templates/terraform-release.yml"],"types":["azureSubscription","environment"],"floor":"Medium"}]`
+		want := `[{"class":"pipeline_identity","paths":["templates/terraform-release.yml"],"types":["azureSubscription","environment"],"floor":"High"}]`
 		if b, _ := json.Marshal(got.Consequences); string(b) != want {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}
 		if md := run(t, dir, "--format", "markdown"); !strings.Contains(md,
-			"- pipeline_identity, floor Medium: paths `templates/terraform-release.yml`; types `azureSubscription`, `environment`") {
+			"- pipeline_identity, floor High: paths `templates/terraform-release.yml`; types `azureSubscription`, `environment`") {
 			t.Errorf("markdown lacks the consequence:\n%s", md)
 		}
 	})
@@ -338,8 +343,8 @@ extends:
 
 // TestPipelineReferencesFloorTheLevel drives the built binary over a change
 // modelled on a real one: moving the template repository's ref in a pipeline
-// that runs as an identity is Low by shape and reported Medium, or High under
-// a production root, and so is changing its extends template; the same move in
+// that runs as an identity is Low by shape and reported High by the two
+// built-in bands, or by the root under a production root, and so is changing its extends template; the same move in
 // a pipeline that runs as no identity, or a displayName change, carries none.
 func TestPipelineReferencesFloorTheLevel(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
@@ -361,17 +366,17 @@ func TestPipelineReferencesFloorTheLevel(t *testing.T) {
 		for _, p := range got.Breakdown {
 			n += p.Points
 		}
-		if got.Total != n || got.ShapeLevel != score.Low || got.Level != score.Medium ||
+		if got.Total != n || got.ShapeLevel != score.Low || got.Level != score.High ||
 			!reflect.DeepEqual(got.FlooredBy, []string{"pipeline_identity"}) {
-			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored Medium by pipeline_identity",
+			t.Errorf("total %d (sum %d) shape %s level %s floored_by %v, want Low floored High by pipeline_identity",
 				got.Total, n, got.ShapeLevel, got.Level, got.FlooredBy)
 		}
-		want := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["resources.repositories.ref"],"floor":"Medium"}]`
+		want := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["resources.repositories.ref"],"floor":"High"}]`
 		if b, _ := json.Marshal(got.Consequences); string(b) != want {
 			t.Errorf("consequences = %s\nwant %s", b, want)
 		}
 		if md := run(t, dir, "--format", "markdown"); !strings.Contains(md,
-			"- pipeline_identity, floor Medium: paths `pipelines/release.yml`; types `resources.repositories.ref`") {
+			"- pipeline_identity, floor High: paths `pipelines/release.yml`; types `resources.repositories.ref`") {
 			t.Errorf("markdown lacks the consequence:\n%s", md)
 		}
 	})
@@ -379,9 +384,9 @@ func TestPipelineReferencesFloorTheLevel(t *testing.T) {
 	t.Run("extends template", func(t *testing.T) {
 		alt := strings.Replace(releaseRefYML, "terraform-release.yml@templates", "terraform-release-v2.yml@templates", 1)
 		got := decodeReport(t, run(t, rulesFixture(t, base, map[string]string{"pipelines/release.yml": alt})))
-		want := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["extends.template"],"floor":"Medium"}]`
-		if b, _ := json.Marshal(got.Consequences); got.Level != score.Medium || string(b) != want {
-			t.Errorf("level %s consequences = %s\nwant Medium %s", got.Level, b, want)
+		want := `[{"class":"pipeline_identity","paths":["pipelines/release.yml"],"types":["extends.template"],"floor":"High"}]`
+		if b, _ := json.Marshal(got.Consequences); got.Level != score.High || string(b) != want {
+			t.Errorf("level %s consequences = %s\nwant High %s", got.Level, b, want)
 		}
 	})
 

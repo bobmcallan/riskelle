@@ -29,12 +29,8 @@ func TestDefaultFloors(t *testing.T) {
 		if !facts.IsConsequence(fl.Class) {
 			t.Errorf("floor for unknown class %q", fl.Class)
 		}
-		known := false
-		for _, e := range d.Levels {
-			known = known || e.Level == fl.Level
-		}
-		if !known {
-			t.Errorf("floor %q level %q is not a level", fl.Class, fl.Level)
+		if position(fl.Level) < 0 {
+			t.Errorf("floor %q level %q is not Low, Medium or High", fl.Class, fl.Level)
 		}
 		if i > 0 && d.ConsequenceFloors[i-1].Class >= fl.Class {
 			t.Error("floors are not sorted by class")
@@ -42,19 +38,19 @@ func TestDefaultFloors(t *testing.T) {
 	}
 }
 
-// TestDefaultShapeCap pins the built-in shape cap: Medium, a level of the
-// scale, below its last edge, which is High.
-func TestDefaultShapeCap(t *testing.T) {
+// TestDefaultLevels pins the built-in bands, two (Low 0-19, High 20 and up),
+// and the shape cap, Medium, which is not one of them, so it caps nothing
+// unless a repo sets three bands.
+func TestDefaultLevels(t *testing.T) {
 	r := Default()
+	if want := []LevelEdge{{0, Low}, {20, High}}; !reflect.DeepEqual(r.Levels, want) {
+		t.Errorf("Levels = %v, want %v", r.Levels, want)
+	}
 	if r.ShapeCap != Medium {
 		t.Errorf("ShapeCap = %q, want Medium", r.ShapeCap)
 	}
-	if rank(r.ShapeCap, r.Levels) < 0 {
-		t.Errorf("ShapeCap %q is not a level in %v", r.ShapeCap, r.Levels)
-	}
-	last := r.Levels[len(r.Levels)-1].Level
-	if last != High || last == r.ShapeCap {
-		t.Errorf("last edge level %q, want High above the cap %q", last, r.ShapeCap)
+	if rank(r.ShapeCap, r.Levels) != -1 {
+		t.Errorf("ShapeCap %q is one of the default bands %v, want it to cap nothing", r.ShapeCap, r.Levels)
 	}
 }
 

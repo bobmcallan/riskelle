@@ -87,8 +87,9 @@ resource "azurerm_kusto_database_principal_assignment" "a" {
 
 // TestDatabaseAdministratorsFloorTheLevel drives the built binary over
 // database and data-explorer administrator grants, which are identity rights:
-// an added or altered one also carries access_widened and is High, a removed
-// one stays Medium, and a SQL server changed outside its administrator block
+// an added or altered one also carries access_widened and is High by its
+// class, a removed one carries identity_rights alone and is High only by the
+// two built-in bands, and a SQL server changed outside its administrator block
 // carries no consequence.
 func TestDatabaseAdministratorsFloorTheLevel(t *testing.T) {
 	bin := buildRiskelle(t, t.TempDir())
@@ -100,15 +101,24 @@ func TestDatabaseAdministratorsFloorTheLevel(t *testing.T) {
 		}
 		return decodeReport(t, out), out
 	}
-	carries := func(t *testing.T, r report.Report, level score.Level, path, types string) {
+	// carries checks a High level and the consequences: identity_rights, with
+	// access_widened beside it when the change widens. A widening is High by
+	// access_widened's class; identity_rights alone is High only by bands.
+	carries := func(t *testing.T, r report.Report, widens bool, path, types string) {
 		t.Helper()
-		want := `{"class":"identity_rights","paths":["` + path + `"],"types":` + types + `,"floor":"Medium"}`
-		if level == score.High {
+		want := `{"class":"identity_rights","paths":["` + path + `"],"types":` + types + `,"floor":"High"}`
+		if widens {
 			want = `{"class":"access_widened","paths":["` + path + `"],"types":` + types + `,"floor":"High"},` + want
 		}
 		want = "[" + want + "]"
-		if b, _ := json.Marshal(r.Consequences); r.Level != level || string(b) != want {
-			t.Errorf("level %s consequences = %s\nwant %s %s", r.Level, b, level, want)
+		if b, _ := json.Marshal(r.Consequences); r.Level != score.High || string(b) != want {
+			t.Errorf("level %s consequences = %s\nwant High %s", r.Level, b, want)
+		}
+		if w := triggerWhy(r, "access_widened"); widens && w != score.WhyClass {
+			t.Errorf("access_widened trigger why %q, want %q", w, score.WhyClass)
+		}
+		if w := triggerWhy(r, "identity_rights"); w != score.WhyBands {
+			t.Errorf("identity_rights trigger why %q, want %q", w, score.WhyBands)
 		}
 	}
 	server := rgTF + pgServerTF
@@ -119,22 +129,22 @@ func TestDatabaseAdministratorsFloorTheLevel(t *testing.T) {
 		if got.ShapeLevel != score.Low {
 			t.Errorf("shape %s, want Low", got.ShapeLevel)
 		}
-		carries(t, got, score.High, "data/admin.tf", pgAdmin)
+		carries(t, got, true, "data/admin.tf", pgAdmin)
 	})
 	t.Run("a Postgres flexible server administrator removed", func(t *testing.T) {
 		got, _ := run(t, map[string]string{"data/main.tf": server + "\n" + pgAdminTF}, map[string]string{"data/main.tf": server})
-		carries(t, got, score.Medium, "data/main.tf", pgAdmin)
+		carries(t, got, false, "data/main.tf", pgAdmin)
 	})
 	t.Run("Synapse and Kusto administrators added", func(t *testing.T) {
 		got, _ := run(t, map[string]string{"data/main.tf": rgTF}, map[string]string{"data/warehouse.tf": warehouseAdminsTF})
-		carries(t, got, score.High, "data/warehouse.tf", `["azurerm_kusto_cluster_principal_assignment","azurerm_kusto_database_principal_assignment",`+
+		carries(t, got, true, "data/warehouse.tf", `["azurerm_kusto_cluster_principal_assignment","azurerm_kusto_database_principal_assignment",`+
 			`"azurerm_synapse_workspace_aad_admin","azurerm_synapse_workspace_sql_aad_admin"]`)
 	})
 	withSQL := map[string]string{"data/main.tf": rgTF, "data/sql.tf": mssqlTF}
 	t.Run("a SQL server administrator altered", func(t *testing.T) {
 		alt := strings.Replace(mssqlTF, "000000000001", "000000000002", 1)
 		got, _ := run(t, withSQL, map[string]string{"data/sql.tf": alt})
-		carries(t, got, score.High, "data/sql.tf", `["azurerm_mssql_server.azuread_administrator"]`)
+		carries(t, got, true, "data/sql.tf", `["azurerm_mssql_server.azuread_administrator"]`)
 	})
 	t.Run("a SQL server altered outside its administrator", func(t *testing.T) {
 		alt := strings.Replace(mssqlTF, `minimum_tls_version = "1.2"`, `minimum_tls_version = "1.3"`, 1)

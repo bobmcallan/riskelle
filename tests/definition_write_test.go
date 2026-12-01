@@ -63,12 +63,13 @@ func guarded(put string) string {
 const guardedReadme = "# T-8\n\nTo revert, PUT before.json back, or restore the prior revision in the definition's history.\n"
 
 // TestDefinitionWriteFloorsTheLevel drives the built binary: a ticket script
-// whose continued az devops invoke PUTs a release definition is Medium though
-// its shape is Low, with definition_update its only consequence and no
-// trigger; the GET, the commented DELETE and the README beside it add
+// whose continued az devops invoke PUTs a release definition is High
+// though its shape is Low, with definition_update its only consequence, its
+// Medium floor raised by the two built-in bands, and its trigger's why bands,
+// never class; the GET, the commented DELETE and the README beside it add
 // nothing. A script that guards the same PUT behind a revision check and a
-// strip-diff refusal reads the same, Medium; with a DELETE, or a PATCH of
-// approvals, it is High as definition_write, and an update beside a delete
+// strip-diff refusal reads the same; with a DELETE, or a PATCH of approvals,
+// it is High as definition_write by class, and an update beside a delete
 // carries both. Without a write method the script carries nothing. az
 // pipelines update and a continued curl PUT to a build definition are
 // updates; the create verbs and a curl DELETE are writes; a comment, a
@@ -115,19 +116,20 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 	release8Delete := strings.Replace(release8Put, "PUT", "DELETE", 1)
 	release8Approve := strings.Replace(strings.Replace(release8Put, "definitions", "approvals", 1), "PUT", "PATCH", 1)
 	// updated asserts the script's PUT of the definition reads as an update:
-	// Medium by its floor though Low by shape, with no trigger.
+	// High by its floor though Low by shape, its trigger by bands alone.
 	updated := func(t *testing.T, dir string) {
 		t.Helper()
 		out := run(t, dir)
 		got := decodeReport(t, out)
-		if got.Level != score.Medium || got.ShapeLevel != score.Low || got.Total >= 20 || got.Total != sum(got) {
-			t.Errorf("level %s shape %s total %d (points sum %d), want Medium, Low, a Low total equal to the sum",
+		if got.Level != score.High || got.ShapeLevel != score.Low || got.Total >= 20 || got.Total != sum(got) {
+			t.Errorf("level %s shape %s total %d (points sum %d), want High, Low, a Low total equal to the sum",
 				got.Level, got.ShapeLevel, got.Total, sum(got))
 		}
-		if !reflect.DeepEqual(got.FlooredBy, []string{"definition_update"}) || len(got.Triggers) != 0 {
-			t.Errorf("floored_by %v triggers %s, want [definition_update] and none", got.FlooredBy, marshal(got.Triggers))
+		wantT := `[{"class":"definition_update","paths":["` + script + `"],"types":["` + putType + `"],"why":"bands"}]`
+		if tr := marshal(got.Triggers); !reflect.DeepEqual(got.FlooredBy, []string{"definition_update"}) || tr != wantT {
+			t.Errorf("floored_by %v triggers %s, want [definition_update] and %s", got.FlooredBy, tr, wantT)
 		}
-		want := `[{"class":"definition_update","paths":["` + script + `"],"types":["` + putType + `"],"floor":"Medium"}]`
+		want := `[{"class":"definition_update","paths":["` + script + `"],"types":["` + putType + `"],"floor":"High"}]`
 		if c := marshal(got.Consequences); c != want {
 			t.Errorf("consequences = %s, want %s", c, want)
 		}
@@ -135,28 +137,38 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 			t.Errorf("report names definition_write:\n%s", out)
 		}
 		md := run(t, dir, "--format", "markdown")
-		for _, w := range []string{"- definition_update, floor Medium: paths `" + script + "`; types `" + putType + "`", report.SplitNote} {
+		for _, w := range []string{"- definition_update, floor High: paths `" + script + "`; types `" + putType + "`", report.SplitNote} {
 			if !strings.Contains(md, w) {
 				t.Errorf("markdown lacks %q:\n%s", w, md)
 			}
 		}
-		if strings.Contains(md, "High by class") {
-			t.Errorf("markdown lists a High trigger:\n%s", md)
+		if strings.Contains(md, "High by class") || !strings.Contains(md, "- definition_update, High by bands: paths `"+script+"`") {
+			t.Errorf("markdown, want definition_update High by bands and no trigger by class:\n%s", md)
 		}
 	}
-	// written asserts High, floored by definition_write alone, with want as
-	// the consequences.
-	written := func(t *testing.T, dir, want string) {
+	// written asserts High, floored by definition_write by its class, with
+	// want as the consequences; with an update beside the write,
+	// definition_update floors it too, by bands.
+	written := func(t *testing.T, dir, want string, withUpdate bool) {
 		t.Helper()
 		got := decodeReport(t, run(t, dir))
-		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"definition_write"}) {
-			t.Errorf("level %s floored_by %v, want High [definition_write]", got.Level, got.FlooredBy)
+		flooredBy, classes, whys := []string{"definition_write"}, []string{"definition_write"}, []string{score.WhyClass}
+		if withUpdate {
+			flooredBy, classes, whys = []string{"definition_update", "definition_write"},
+				[]string{"definition_update", "definition_write"}, []string{score.WhyBands, score.WhyClass}
+		}
+		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, flooredBy) {
+			t.Errorf("level %s floored_by %v, want High %v", got.Level, got.FlooredBy, flooredBy)
 		}
 		if c := marshal(got.Consequences); c != want {
 			t.Errorf("consequences = %s, want %s", c, want)
 		}
-		if len(got.Triggers) != 1 || got.Triggers[0].Class != "definition_write" {
-			t.Errorf("triggers %s, want definition_write alone", marshal(got.Triggers))
+		var gotClasses, gotWhys []string
+		for _, tr := range got.Triggers {
+			gotClasses, gotWhys = append(gotClasses, tr.Class), append(gotWhys, tr.Why)
+		}
+		if !reflect.DeepEqual(gotClasses, classes) || !reflect.DeepEqual(gotWhys, whys) {
+			t.Errorf("triggers %s, want %v by %v", marshal(got.Triggers), classes, whys)
 		}
 	}
 	write := func(typ string) string {
@@ -175,10 +187,11 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 		for _, tt := range []struct {
 			name, consequences string
 			level              score.Level
+			why                string // the why of the one trigger, or "" for none
 		}{
-			{"plan naming the update", `,"consequences":["definition_update"]`, score.Medium},
-			{"plan naming the write", `,"consequences":["definition_write"]`, score.High},
-			{"plan naming none", ``, score.Low},
+			{"plan naming the update", `,"consequences":["definition_update"]`, score.High, score.WhyBands},
+			{"plan naming the write", `,"consequences":["definition_write"]`, score.High, score.WhyClass},
+			{"plan naming none", ``, score.Low, ""},
 		} {
 			plan := filepath.Join(t.TempDir(), "plan.json")
 			if err := os.WriteFile(plan, []byte(`{"target":"main","files":[{"path":"`+script+`","added":20`+tt.consequences+`}]}`), 0o644); err != nil {
@@ -188,33 +201,37 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("%s: estimate exit %d: %s", tt.name, code, stderr)
 			}
-			if est := decodeReport(t, out); est.Level != tt.level {
+			est := decodeReport(t, out)
+			if est.Level != tt.level {
 				t.Errorf("%s: estimate level %s, want %s", tt.name, est.Level, tt.level)
+			}
+			if tt.why == "" && len(est.Triggers) != 0 || tt.why != "" && (len(est.Triggers) != 1 || est.Triggers[0].Why != tt.why) {
+				t.Errorf("%s: estimate triggers %s, want one by %q", tt.name, marshal(est.Triggers), tt.why)
 			}
 		}
 	})
 
 	t.Run("guarded DELETE", func(t *testing.T) {
 		written(t, rulesFixture(t, base, map[string]string{script: guarded(release8Delete)}),
-			"["+write("az devops invoke --area release --http-method DELETE")+"]")
+			"["+write("az devops invoke --area release --http-method DELETE")+"]", false)
 	})
 
 	t.Run("guarded approvals PATCH", func(t *testing.T) {
 		written(t, rulesFixture(t, base, map[string]string{script: guarded(release8Approve)}),
-			"["+write("az devops invoke --area release --http-method PATCH")+"]")
+			"["+write("az devops invoke --area release --http-method PATCH")+"]", false)
 	})
 
 	t.Run("update beside a delete", func(t *testing.T) {
 		written(t, rulesFixture(t, base, map[string]string{script: guarded(release8Put + release8Delete)}),
-			`[{"class":"definition_update","paths":["`+script+`"],"types":["`+putType+`"],"floor":"Medium"},`+
-				write("az devops invoke --area release --http-method DELETE")+"]")
+			`[{"class":"definition_update","paths":["`+script+`"],"types":["`+putType+`"],"floor":"High"},`+
+				write("az devops invoke --area release --http-method DELETE")+"]", true)
 	})
 
 	t.Run("creates and deletes", func(t *testing.T) {
 		dir := rulesFixture(t, base, map[string]string{script: "#!/bin/sh\naz pipelines create --name x --yml-path a.yml\n" +
 			"az pipelines release create --definition-id 8\n" +
 			"curl -X DELETE https://dev.azure.com/example/platform/_apis/build/definitions/12\n"})
-		written(t, dir, `[{"class":"definition_write","paths":["`+script+`"],"types":["az pipelines create","az pipelines release create","curl DELETE _apis/build/definitions"],"floor":"High"}]`)
+		written(t, dir, `[{"class":"definition_write","paths":["`+script+`"],"types":["az pipelines create","az pipelines release create","curl DELETE _apis/build/definitions"],"floor":"High"}]`, false)
 	})
 
 	t.Run("no write method", func(t *testing.T) {
@@ -236,9 +253,12 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 				"  -d @def.json \\\n  \"https://dev.azure.com/example/platform/_apis/build/definitions/12?api-version=7.1\"\n",
 		})
 		got := decodeReport(t, run(t, dir))
-		want := `[{"class":"definition_update","paths":["ops/put.sh","ops/repoint.sh"],"types":["az pipelines update","curl PUT _apis/build/definitions"],"floor":"Medium"}]`
-		if c := marshal(got.Consequences); got.Level != score.Medium || c != want {
-			t.Errorf("level %s consequences %s, want Medium, %s", got.Level, c, want)
+		want := `[{"class":"definition_update","paths":["ops/put.sh","ops/repoint.sh"],"types":["az pipelines update","curl PUT _apis/build/definitions"],"floor":"High"}]`
+		if c := marshal(got.Consequences); got.Level != score.High || c != want {
+			t.Errorf("level %s consequences %s, want High, %s", got.Level, c, want)
+		}
+		if w := triggerWhy(got, "definition_update"); w != score.WhyBands {
+			t.Errorf("definition_update trigger why %q, want %q", w, score.WhyBands)
 		}
 	})
 
@@ -261,9 +281,9 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 
 		inFile := release8(strings.Replace(release8Put, "intended.json", "intended-v2.json", 1))
 		got := decodeReport(t, run(t, rulesFixture(t, withBase, map[string]string{script: inFile})))
-		want := `[{"class":"definition_update","paths":["tickets/T-8/release-8.sh"],"types":["az devops invoke --area release --http-method PUT"],"floor":"Medium"}]`
-		if c := marshal(got.Consequences); got.Level != score.Medium || c != want {
-			t.Errorf("level %s consequences %s, want Medium, %s", got.Level, c, want)
+		want := `[{"class":"definition_update","paths":["tickets/T-8/release-8.sh"],"types":["az devops invoke --area release --http-method PUT"],"floor":"High"}]`
+		if c := marshal(got.Consequences); got.Level != score.High || c != want {
+			t.Errorf("level %s consequences %s, want High, %s", got.Level, c, want)
 		}
 	})
 
@@ -277,8 +297,8 @@ func TestDefinitionWriteFloorsTheLevel(t *testing.T) {
 		alone := decodeReport(t, run(t, rulesFixture(t, base, map[string]string{script: release8(release8Put + release8Delete)})))
 		tests[script] = release8(release8Put + release8Delete)
 		got := decodeReport(t, run(t, rulesFixture(t, base, tests)))
-		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"definition_write"}) {
-			t.Errorf("level %s floored_by %v, want High [definition_write]", got.Level, got.FlooredBy)
+		if got.Level != score.High || !reflect.DeepEqual(got.FlooredBy, []string{"definition_update", "definition_write"}) {
+			t.Errorf("level %s floored_by %v, want High [definition_update definition_write]", got.Level, got.FlooredBy)
 		}
 		if len(got.Consequences) != 2 || marshal(got.Consequences) != marshal(alone.Consequences) {
 			t.Errorf("consequences %s, want the script alone: %s", marshal(got.Consequences), marshal(alone.Consequences))
