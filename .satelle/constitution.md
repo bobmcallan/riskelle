@@ -28,23 +28,33 @@
     impossible to undo, or harm to production, customers, their data or
     security, which a revert of the merge does not put right. Medium is risky
     but a revert puts it right. Low is small, tested and revertible.
-  - Shape scores the total in full, but its level caps at Medium: volume alone
-    (size, spread, degree, impact, age, untested files) is never destructive.
-    Only a consequence with a High floor makes a change High: a built-in
-    destructive class, a production root, or a repo class. Each lists its
+  - *The bands* (owner ruling 2026-12-01). By default there are two: Low for
+    totals 0-19 and High for 20 and up. A repo may set its own in
+    `.risk/rules.json` (`levels`): two (Low, High) or three (Low, Medium,
+    High) ranges, recorded on every report. Floors apply after banding and only
+    raise: a floor at a level the bands lack (Medium under two bands) is raised
+    to the next band, so it makes the change High.
+  - Under three bands, shape scores the total in full but its level caps at
+    Medium: volume alone (size, spread, degree, impact, age, untested files) is
+    never destructive, and only a consequence with a High floor makes a change
+    High: a built-in destructive class, a production root, or a repo class.
+    Under two bands a total of 20 or more is High. Each consequence lists its
     evidence (paths and the matched types) in the report.
   - A repo may add classes or name its production roots in `.risk/rules.json`.
-    These may only raise a floor.
+    These may only raise a floor. Its `levels` are the one setting that may
+    move the edges, by owner ruling.
   - Splitting a change cannot lower a floor: the class lands in whichever change
     carries it.
   - Sensitive areas (auth, migrations, infrastructure, secrets) that no class
     covers stay reviewer context and do not score.
 - **Invariants — never trade these away:**
-  - Deterministic and on one scale for everyone. No LLM or network call in the
-    scoring path; same inputs, same score.
+  - Deterministic and on one built-in scale for everyone unless a repo sets its
+    own bands. No LLM or network call in the scoring path; same inputs, same
+    score.
   - Not lowerable from inside a change. `.risk/rules.json` is read from the
-    target branch, never the PR branch; it may only add risk or context, and
-    anything that would lower a score is refused by name. A change to `.risk/`
+    target branch, never the PR branch; it may only add risk or context, or set
+    the repo's bands, and anything else that would lower a score is refused by
+    name. A change to `.risk/`
     is scored like any other; guarding against a dishonest developer is not
     riskelle's concern.
   - Every result is kept and reproducible: each report records the riskelle
