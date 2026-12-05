@@ -1,6 +1,6 @@
 ---
 name: coder
-description: Performer skill for in_progress (delivery and chore), worked by the interactive session in the item's own worktree. Estimate the plan with the released riskelle, implement the slice with unit and integration tests, attach ac-evidence, then commit, push, open the pull request, score the head and present approved. DEV ends at approved; a release run ships it.
+description: Performer skill for in_progress (delivery and chore), worked by the interactive session in the item's own worktree. Estimate the plan with the released riskelle, implement the slice with unit and integration tests, update the README, attach ac-evidence, then commit, push, open the pull request, score the head and present approved. DEV ends at approved; a release run ships it.
 ---
 
 # Coder (in_progress → integration → approved)
@@ -68,20 +68,31 @@ why: rebase onto `origin/main` and come through again.
   the `integration` build tag that builds the binary, creates a fixture git
   repository, runs the binary against it and asserts on its output.
 
-## 4. Present integration
+## 4. Close out the README
+
+`README.md` is what consumers read. Before presenting integration, update it
+for everything the slice alters that a reader would see (behaviour, output,
+commands, flags, report fields, rules, measures), and remove any README text the
+change made false. When nothing a reader sees changed, say so in `ac-evidence`
+with a line `README: no change needed: <reason>`. The `readme-current` gate
+judges this after code review.
+
+## 5. Present integration
 
 ```bash
 satelle story attach <id> --name ac-evidence --file - <<'EOF'
 | AC | Proof (test path + name) | Divergence from plan |
 | --- | --- | --- |
 | 1 | pkg/foo: TestBar; tests: TestBarCLI | none |
+
+README: updated "Report" for the new field
 EOF
 satelle story set <id> --status integration
 ```
 
 Exit 2 means a gate rejected it: fix what its notes name and present again.
 
-## 5. Commit, push, open the PR, score, present approved
+## 6. Commit, push, open the PR, score, present approved
 
 Stage exactly the paths `satelle story diff <id>` lists (never `git add -A`),
 commit with a conventional subject ending in the item id, then:
