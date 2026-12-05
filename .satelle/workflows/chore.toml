@@ -37,6 +37,12 @@ skill = "riskelle-code-review"
 agent = "reviewer"
 carry = true
 
+# Closeout: README.md describes what the change alters, or the item says why not.
+[gates.readme-current]
+skill = "riskelle-readme-current-check"
+agent = "reviewer"
+carry = true
+
 [gates.integration-check]
 skill = "riskelle-integration-check"
 
@@ -72,7 +78,7 @@ from = ["in_progress"]
 to = "integration"
 groups = [
   { mode = "sequential", gates = ["format-vet", "build-unit"] },
-  { mode = "sequential", gates = ["code-review"] },
+  { mode = "sequential", gates = ["code-review", "readme-current"] },
 ]
 
 [[transition]]
