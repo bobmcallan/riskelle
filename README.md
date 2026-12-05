@@ -44,8 +44,8 @@ The level says what it takes to put a change right if it goes wrong:
 - **High** — destructive: hard or impossible to undo, or harm to production,
   customers, their data or security. A revert does not put it right.
 
-By default there are these two bands: Low for totals 0-19 and High for 20 and
-up, and any consequence floor makes the change High (see
+By default there are these two bands: Low for totals 0-19 and
+High for 20 and up, and any consequence floor makes the change High (see
 [Consequences](#consequences)). A repo may set three bands (`levels` in
 `.risk/rules.json`, see [Rules](#rules)), which adds **Medium**: risky, but a
 revert of the merge puts it right. Medium is never reported under the default
@@ -727,11 +727,11 @@ field for hard-rule hits (see **Not `floored_by`** under [Hard rules and the sha
 
 The same result always prints the same bytes.
 
-#### Hard rules and the shape score
-
-A report has two parts, and a consumer (a gate, an owner's approval, an AI
-reviewer) must treat them differently: the hard rules are a floor, and the
-shape score is advisory.
+<a id="hard-rules-and-the-shape-score"></a>
+**Hard rules and the shape score.** A report has two parts, and a consumer (a
+gate, an owner's approval, an AI reviewer) must treat them differently: the
+hard rules are a floor, and the shape score is advisory. This split is the
+contract a gate keys on.
 
 **Hard rules: `"triggers"`.** One entry per consequence whose floor is High,
 sorted by class, `[]` when none:
