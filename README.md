@@ -4,6 +4,12 @@ A deterministic risk score for every code change, so developers and agents can
 see — before, during and after the work — how risky a change is, and aim to make
 each one smaller.
 
+**Reading a report (a gate or an AI reviewer):** a report has two parts.
+`"triggers"` lists the hard-rule hits: each one makes the change High, and a
+reviewer must never lower it. `"shape_level"`, `"total"` and `"breakdown"` are
+the shape score, which is advisory context. Key on `triggers`, not
+`floored_by`. See [Hard rules and the shape score](#hard-rules-and-the-shape-score).
+
 ## Install
 
 ```sh
@@ -35,14 +41,15 @@ merged quickly. Many small stories are better than one large one.
 The level says what it takes to put a change right if it goes wrong:
 
 - **Low** — small, tested and revertible.
-- **Medium** — risky, but a revert of the merge puts it right.
 - **High** — destructive: hard or impossible to undo, or harm to production,
   customers, their data or security. A revert does not put it right.
 
-By default there are two bands: Low for totals 0-19 and High for 20 and up,
-and any consequence floor makes the change High (see
-[Consequences](#consequences)). Medium is reported only when a repo sets three
-bands (`levels` in `.risk/rules.json`, see [Rules](#rules)).
+By default there are these two bands: Low for totals 0-19 and High for 20 and
+up, and any consequence floor makes the change High (see
+[Consequences](#consequences)). A repo may set three bands (`levels` in
+`.risk/rules.json`, see [Rules](#rules)), which adds **Medium**: risky, but a
+revert of the merge puts it right. Medium is never reported under the default
+bands.
 
 Under three bands, volume alone is never destructive. The shape of a change
 (its size, spread, degree, impact, branch age and untested files) scores the
@@ -715,26 +722,77 @@ alone, beside `"level"`, and `"bands"`, the level edges it was banded with
 floor raises the level above the shape level,
 `"floored_by"` names the classes whose floor set it (`[]` otherwise), and the
 Markdown opens with a line stating the shape level, the floor that set the
-level and that splitting the change will not lower it. A flow can route a
-floored change on a non-empty `"floored_by"` (for example, hold it for an
-owner's approval) rather than return it to be split.
+level and that splitting the change will not lower it. `floored_by` is not the
+field for hard-rule hits (see **Not `floored_by`** under [Hard rules and the shape score](#hard-rules-and-the-shape-score)).
 
-Every report also carries `"triggers"`: one entry per consequence whose floor
-is High, sorted by class, `[]` when none. Each names its `class`, the `paths`
-and `types` that are its evidence, and `"why"` it is High: `class` (the
-built-in class's own floor), `repo_class` (the repo class's own floor),
-`production_root` (a production root raised a lower floor) or `bands` (a
-floor at a level the bands lack, such as Medium under Low and High, was raised
-to High). The Markdown lists them under "Triggers", or states that none fired
-and so no floor makes the level High.
-Triggers are the contract a gate keys on under three bands: with the shape
-level capped at Medium, a change is High if and only if `"triggers"` is not
-empty, so a gate
-(a lane's land-ready check, an owner's approval) tests `triggers`, for example
-`jq -e '.triggers == []'`, not `level`, `floored_by` or the floors, and names
-each trigger's evidence when it holds a change. Under two bands a total in the
-High band is High with no trigger, so a gate there tests `level` too. The same
-result always prints the same bytes.
+The same result always prints the same bytes.
+
+#### Hard rules and the shape score
+
+A report has two parts, and a consumer (a gate, an owner's approval, an AI
+reviewer) must treat them differently: the hard rules are a floor, and the
+shape score is advisory.
+
+**Hard rules: `"triggers"`.** One entry per consequence whose floor is High,
+sorted by class, `[]` when none:
+
+```json
+{"class": "access_widened", "paths": ["iam/roles.tf"], "types": ["azurerm_role_assignment"], "why": "class"}
+```
+
+`paths` and `types` are the evidence. `"why"` says why the trigger is High:
+`class` (the built-in class's own floor), `repo_class` (the repo class's own
+floor), `production_root` (a production root raised a lower floor) or `bands`
+(a floor at a level the bands lack, such as Medium under Low and High, was
+raised to High). The Markdown lists them under "Triggers", or states that none
+fired and so no floor makes the level High. A trigger makes the change High. It
+is a floor: a reviewer, an agent or a gate must never lower it, and must never
+outweigh it with the shape score or with other evidence. Splitting the change
+does not remove it either. A gate that holds a change names each trigger's
+evidence.
+
+**Shape score: `"shape_level"`, `"total"` and `"breakdown"`.** These measure
+how the change is made, on the six [measures](#measures). They are advisory
+context: a reviewer may outweigh them with evidence it can verify, for example
+a large total that comes from a mechanical rename the reviewer has checked. A
+developer lowers them by making the change smaller.
+
+```sh
+jq -e '.triggers != []' report.json                              # hard-rule High: never lower it
+jq -e '.triggers == [] and .shape_level == "High"' report.json   # shape-only High: advisory
+```
+
+Under the default two bands a total of 20 or more is a shape-only High. Under
+three bands the shape level caps at Medium, so the second test never holds, and
+a change is High if and only if `triggers` is not empty.
+
+**Which classes are hard rules.** Every consequence class is a hard rule. The
+built-in floors (`consequence_floors`; what each class reads is in the table
+under [Consequences](#consequences)):
+
+| Floor | Classes |
+| --- | --- |
+| High | `access_widened`, `definition_write`, `destructive_migration`, `production_deploy`, `secret_added`, `stateful_destroy` |
+| Medium | `definition_update`, `identity_rights`, `pipeline_identity` |
+
+Under the default two bands a Medium floor is raised to High (`why: "bands"`),
+so every consequence is a trigger. Under three bands a Medium-floor class is
+still a floor (the level is at least Medium and is never lowered), but it is
+not a trigger: read it from `"consequences"` and its `"floor"`. A production
+root raises any floor to High (`why: "production_root"`), and a repo class is a
+hard rule at its own floor (`why: "repo_class"`).
+
+Personal data has no built-in class. A repo that wants a change touching it to
+be a hard rule names those paths as a repo class in `.risk/rules.json` (see
+[Rules](#rules)), for example
+`{"consequence_classes": {"personal_data": {"paths": ["src/customers/**"], "floor": "High"}}}`.
+
+**Not `floored_by`.** `"floored_by"` names the classes whose floor raised
+`level` above `shape_level`. It is `[]` when `shape_level` is already High and
+a floor also applies, so it misses the hard-rule hits on a large change. Never
+use it to detect a hard rule. Its one use is to tell "High because of a floor"
+from "High because of size", for example to hold a floored change for an
+owner's approval rather than return it to be split.
 
 ## With satelle
 
